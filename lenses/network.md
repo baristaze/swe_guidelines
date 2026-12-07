@@ -1001,8 +1001,8 @@ callers' use, and exposes only the operations they use, through the
 typed client they already call. It has no gateway route, takes calls
 only under the internal credential (NET-27), acts for the tenant that
 credential names, owns no namespace, signs no one in, and forwards no
-request as it came. It holds no other outside credential; the system's
-own are not counted. It is earned only when the credential can be
+request as it came. It holds no other outside credential beyond what
+every process boots with. It is earned only when the credential can be
 neither narrowed at its issuer nor placed (ASY-40) away from a process
 that answers the internet or reads untrusted content. It is a recorded
 decision.
@@ -1024,8 +1024,9 @@ to the provider with the key attached, so a caller reaches whatever the
 key reaches; a tenant taken from an argument rather than the internal
 credential, or its account at the provider taken from one rather than
 read under that tenant; a custodian with no recorded decision, or one
-where a narrowed or a placed credential would do. (A custodian's
-database login and the internal credential's verifier are the system's
-own, and no breach.)
+where a narrowed or a placed credential would do. (What every process
+boots with, such as the database login, the internal credential's
+verifier, the error tracker's DSN, or the flags provider's key, is no
+breach.)
 
 **Severity.** high

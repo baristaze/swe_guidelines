@@ -1469,12 +1469,12 @@ never the key.
 
 It has no gateway route, takes calls only under the
 [internal credential](#intra-service-communication), and acts for the
-tenant that credential names. It holds no other outside credential. The
-system's own are not counted: the internal credential's verifier, and
-its database login. Through that login it reads the tenant's account at
-the provider, under that tenant, never from an argument. It owns no
-namespace, signs no one in, and forwards no request as it came: it
-builds each call itself, for an operation it exposes.
+tenant that credential names. It holds no other outside credential
+beyond what [every process boots with](#the-app-container), such as its
+database login. Through that login it reads the tenant's account at the
+provider, under the tenant the internal credential names, never from an
+argument. It owns no namespace, signs no one in, and forwards no request
+as it came: it builds each call itself, for an operation it exposes.
 
 It is earned in order. First, narrow the credential at its issuer: a
 scoped, short-lived, or per-tenant token. Then place it
