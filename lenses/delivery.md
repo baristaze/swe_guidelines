@@ -1231,7 +1231,8 @@ no record of the choice; a production database in one zone with
 customers on it, or with no point-in-time recovery; a `main` that
 merges without review; a root with no lock file or an unpinned
 provider. (A task or a database with a public address is NET-12; the
-second factor at sign-in is OPS-07.)
+second factor of the identity center and of the operators'
+identity-provider project is OPS-07.)
 
 **Severity.** medium
 

@@ -1604,23 +1604,46 @@ the collector.
 mounted.
 
 The operator plane has its own gate, for the routes under `/v1/admin/*`
-that the same process serves. It admits the person's own sign-in with a
-second factor, a TOTP code, or an operator token, and never an API key
-or a tenant's auth session; then `admit_operator` checks the allowlist. A
-tenant's sign-in needs no second factor, but the operator plane reads
-across tenants, so a sign-in alone never admits to it. An agent
-presents an operator token: minted by an operator with a second factor
-or by the grant job, naming one identity and one permission its entry
-grants (`write` implies `read`), expiring within the hour, and stored
-as its digest, found by
-`read_auth_session_by_digest`. An operator with no confirmed second factor
-yet is admitted with `OperatorPermission.ENROL` alone, which reaches the
-two enrolment calls and nothing else.
+that the same process serves. It admits an operator token alone, never
+a sign-in, an auth session, or an API key; then `admit_operator` checks
+the allowlist. An operator token names one identity and one permission
+its entry grants (`write` implies `read`). It expires within the hour,
+and it is stored as its digest, found by `read_auth_session_by_digest`.
+A person's comes from the operators' own sign-in, and the grant job
+mints the provisioner's and the smoke identity's.
+
+The operator plane reads across tenants, so its people sign in apart:
+through an identity-provider project that holds operators alone, beside
+the customers' project, with one of the provider's environments per
+deployed environment. No setting of the customers' project reaches
+operator access. The operators' project requires a second factor at
+every sign-in, and enrolls it at the first, so the factor is asked of
+operators alone. The email code is its one method, and OAuth is off
+there. Single sign-on is off too: the provider's environment-wide
+requirement of a second factor skips a person who signs in through it,
+and the operator plane must not. Sign-up is off, since the grant job
+creates every user there.
+
+A person signs in through the operators' project's device sign-in. The
+poll that finds it confirmed answers the operator token, with no step of
+the app's own between. The token carries the permission asked for, never
+wider than the allowlist entry. The plane refuses every sign-in, auth
+session, and code of the customers' project.
+
+The device sign-in finds the operator by the issuer and the subject the
+operators' project answers, never by an email, so a customer's account
+never becomes an operator by sharing an address. The grant job creates
+the user in that project, and links it to the identity in the commit
+that writes the allowlist entry. The project's events arrive at a
+webhook route of its own, checked with its own signing secret. They end
+tokens: a revoked session ends the token it minted, and a deleted user
+every token of the identity. No event of the customers' project ends an
+operator token. The project's API key reaches only the processes whose
+calls use it, the grant job among them.
 
 <!-- agents-only
-The TOTP secret is stored encrypted, under a key from the secret store,
-and enrolled once its first code confirms it. A code already used is
-refused, even inside its time step.
+A person's token records the provider session that minted it, which is
+how a revoked session's event finds it.
 -->
 
 ### Auth: the Gateway Verifies, the Tenancy Domain Owns
@@ -1647,8 +1670,10 @@ tenancy manager exchanges the provider's code for an issuer, a subject,
 and a verified address. It finds the identity by the first two, else by
 the address, else creates it with its personal org, and produces the
 `IdentityContext`. A first sign-in is the sign-up, and an unverified
-address is refused. Recovery is the provider's email code, so an
-operator resets nothing.
+address is refused. The operators' sign-in is the one exception: it
+finds an operator by the first two alone, and creates nothing
+([The Gateway](#the-gateway)). Recovery is the provider's email code,
+so an operator resets nothing.
 
 Every stack signs in through the provider, a local one through the
 provider's development environment, and no route signs a person in by
@@ -1657,8 +1682,7 @@ the traffic generator, takes a sign-in token from a local mint: a
 command on the local database, refused outside `local` and `test`.
 Nothing stored can be presented as a credential: a key, an auth
 session, or a ticket is a digest, shown once in the `Issued...View`
-that minted it. Wrong second-factor codes are delayed in storage, per
-email digest.
+that minted it.
 
 ### Intra-Service Communication
 
