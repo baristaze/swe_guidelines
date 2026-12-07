@@ -1,6 +1,6 @@
 ---
 name: arch-review-network
-description: "Architecture review through the Network lenses: topology, gateway, public types, clients, realtime, push-first. For a change in this area, or as one leg of arch-review-full."
+description: "Architecture review through the Network lenses: topology, custodians, gateway, public types, clients, realtime, push-first. For a change in this area, or as one leg of arch-review-full."
 allowed-tools: Read, Grep, Glob, Bash(git diff:*), Bash(git show:*), Bash(git log:*), Bash(git status:*), Bash(git rev-parse:*), Bash(git merge-base:*), Bash(git symbolic-ref:*), Bash(git ls-files:*)
 ---
 
@@ -14,7 +14,7 @@ lens needs its source read in full. A path that starts with `../` is
 read from this skill's folder as `realpath` resolves it. If either file
 is missing, stop and say the installation is incomplete.
 
-This pass covers The Network Layer, Apps (Push-First Apps), and Client App Architecture (Realtime: One Channel per App): topology, gateway, public types, clients, realtime, push-first.
+This pass covers The Network Layer, Apps (Push-First Apps), and Client App Architecture (Realtime: One Channel per App): topology, custodians, gateway, public types, clients, realtime, push-first.
 
 ## Input
 
