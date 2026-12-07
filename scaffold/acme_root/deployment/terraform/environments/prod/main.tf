@@ -21,8 +21,11 @@ module "environment" {
   # The Acme App application of this environment's WorkOS environment
   # (variables.tf). A client id is public; the application's own API key is
   # its secret.
-  workos_client_id  = var.workos_client_id
-  portal_sentry_dsn = var.portal_sentry_dsn
+  workos_client_id = var.workos_client_id
+  # Acme Operators, the operators' own application, in an environment of
+  # its own (ADR 0109).
+  workos_operators_client_id = var.workos_operators_client_id
+  portal_sentry_dsn          = var.portal_sentry_dsn
   # Every flag reads its default until LaunchDarkly's SDK key is in the
   # secret store; then this becomes "launchdarkly"
   # (docs/runbooks/providers/launchdarkly.md).

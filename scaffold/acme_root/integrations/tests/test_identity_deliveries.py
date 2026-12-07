@@ -45,6 +45,23 @@ def test_an_event_about_a_member_names_the_organization_of_its_object() -> None:
     assert (delivery.organization_id, delivery.organization_external_id) == (ORG, None)
 
 
+def test_a_session_or_user_event_names_its_session_user_and_issuer() -> None:
+    body = event("session.revoked", {"id": "session_1", "user_id": "user_1"})
+    delivery = verified(body, sign(body, SECRET), SECRET, "issuer://operators")
+    assert (delivery.issuer, delivery.session_id, delivery.user_id) == (
+        "issuer://operators",
+        "session_1",
+        "user_1",
+    )
+    body = event("user.deleted", {"id": "user_1", "email": "dee@example.test"})
+    delivery = verified(body, sign(body, SECRET), SECRET)
+    assert (delivery.session_id, delivery.user_id, delivery.organization_id) == (
+        None,
+        "user_1",
+        None,
+    )
+
+
 def test_every_copy_of_an_event_has_the_same_key() -> None:
     body = event("organization.updated", {"id": ORG}, event_id="event_7")
     first = verified(body, sign(body, SECRET), SECRET)

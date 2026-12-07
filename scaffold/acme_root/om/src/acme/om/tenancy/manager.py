@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from datetime import timedelta
 from uuid import UUID
 
+from acme.integrations.identity import ProvidedDelivery
 from acme.om.context import (
     CredentialKind,
     IdentityContext,
@@ -129,16 +130,11 @@ class TenancyManagerInterface(ABC):
     async def admit_operator(self, ictx: IdentityContext) -> OperatorContext:
         """System-internal: the transition to the operator stage. Admits the
         verified identity when it is on the operator allowlist, NotAnOperator
-        otherwise. Two credentials admit, and a tenant's never does (a tenant
-        session is InvalidCredential): the person's own sign-in, and an
-        operator token. A sign-in that verified a TOTP code is admitted with
-        `OperatorPermission.MINT` alone: it mints one operator token and does
-        nothing else on the plane (SecondFactorRequired when an enrolled
-        operator's sign-in verified none); an operator with no second factor
-        enrolled yet is admitted with `OperatorPermission.ENROL` alone. An
-        operator token admits with its one permission, never wider than the
-        entry grants today: the one exception to "a sign-in alone never
-        admits", since a second factor or the grant job stood behind it. So
+        otherwise. An operator token alone admits, with its one permission,
+        never wider than the entry grants today: a sign-in, a session, or an
+        API key never does (InvalidCredential). A person's token came from
+        the operators' project's device sign-in, which asked its second
+        factor, and a machine identity's from the grant job (ADR 0109). So
         every read and write on the plane is a token's, and each token is
         listed and ended by itself."""
         ...
@@ -154,18 +150,44 @@ class TenancyManagerInterface(ABC):
         holding the email is NotFound, since an operator signs in like any
         person first; the system's own identities (the provisioner and the
         smoke identity, in the system's reserved domain) are made here the
-        first time, with no org and no way to sign in. A rerun with
-        the same arguments changes nothing. It enrols no second factor: the
-        operator does that at the first sign-in to the plane."""
+        first time, with no org and no way to sign in.
+
+        A person's grant first finds or creates their user in the operators'
+        identity-provider project, by the address, and links it to the
+        identity, by that project's issuer and subject, in the commit that
+        writes the entry: the operators' sign-in finds the operator by that
+        link alone (ADR 0109). Unavailable when the project cannot be reached
+        or this process holds no key for it; nothing is written then. A
+        process with no operators' project at all (a local stack with no
+        client id for it) writes the entry with no link and logs it: nobody
+        signs in on it, as nobody signs in on a local stack with no key. A
+        rerun with the same arguments changes nothing but a missing link or
+        one the project moved, so an entry written before the project
+        existed is linked by granting it again."""
         ...
 
     @abstractmethod
     @transition
     async def disable_operator(self, rctx: RequestContext, email: str) -> Identity:
         """System-internal: the grant job's. Takes the identity off the
-        allowlist, audited, and ends every operator token and every sign-in
-        with a second factor it holds, in the same commit: they stop at once,
-        and a grant made again later revives none of them."""
+        allowlist, audited, and ends every operator token it holds, in the
+        same commit: they stop at once, and a grant made again later revives
+        none of them. The link to the operators' project stays, and admits
+        nothing without an entry."""
+        ...
+
+    @abstractmethod
+    @transition
+    async def end_operator_tokens(self, rctx: RequestContext, delivery: ProvidedDelivery) -> int:
+        """System-internal: what an event of the operators' project ends, once
+        its signature checked out under that project's secret.
+        `session.revoked` ends the operator token the session minted;
+        `user.deleted` ends every operator token of the identity linked to
+        the user, by the project's issuer and subject. Any other event ends
+        nothing, and so does an event whose issuer is not the operators'
+        project's, so no event of the customers' project ends an operator
+        token. Answers how many tokens it ended; a copy of an event applied
+        before ends none."""
         ...
 
     @abstractmethod
@@ -289,9 +311,8 @@ class TenancyManagerInterface(ABC):
         transaction: hard-deletes removed members (and their memberships),
         revoked or expired api keys, revoked or expired sessions (the
         sign-ins of the system scope among them), redeemed or expired socket
-        tickets, closed invitations past the retention period, and the
-        sign-in delays whose run ended long ago; a batch of each kind at
-        most; returns how many rows went. It takes no context, because it
+        tickets, and closed invitations past the retention period; a batch
+        of each kind at most; returns how many rows went. It takes no context, because it
         runs for no tenant and no principal. Erasing a person is this purge;
         personal data lives in named fields (`email`, `display_name`), which
         no event about a user carries."""

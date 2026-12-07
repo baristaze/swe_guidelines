@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from acme.infra.exceptions import InfraException
 from acme.infra.observability import failure_level
-from acme.om.exceptions import LastOwner, OmException, SignInDelayed, StreamTruncated
+from acme.om.exceptions import LastOwner, OmException, StreamTruncated
 from acme.services.api.gateway.envelope import INTERNAL_ERROR, error_response
 from acme.services.api.gateway.observability import (
     UNMATCHED,
@@ -90,7 +90,7 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(OmException)
     async def om_exception(request: Request, exc: OmException) -> JSONResponse:
         headers = None
-        if isinstance(exc, RateLimited | SignInDelayed):
+        if isinstance(exc, RateLimited):
             headers = {"Retry-After": str(max(1, int(exc.retry_after.total_seconds())))}
         return presented(request, exc, headers)
 

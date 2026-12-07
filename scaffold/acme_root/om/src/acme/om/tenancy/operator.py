@@ -20,55 +20,19 @@ from acme.om.change_events.types.change_event import ChangeEvent
 from acme.om.context import stageless
 from acme.om.idempotency.types.attempt import Attempt
 from acme.om.tenancy.types.auth_session import AuthSession
-from acme.om.tenancy.types.identity import Identity
-from acme.om.tenancy.types.issued import IssuedOperatorToken, IssuedTotpSecret
 from acme.om.tenancy.types.org import Org
 from acme.om.tenancy.types.page import OperatorTokenPage, OrgPage, UserPage
 from acme.om.tenancy.types.size import SystemSize
 from acme.om.tenancy.types.user import User
 
 if TYPE_CHECKING:
-    from datetime import timedelta
-
-    from acme.om.context import OperatorContext, OperatorRole, Role
+    from acme.om.context import OperatorContext, Role
 
 
 class TenancyOperatorManagerInterface(ABC):
-    # The operator's own credentials.
-
-    @abstractmethod
-    async def enrol_totp(self, admin: OperatorContext) -> IssuedTotpSecret:
-        """Mints the operator's TOTP secret, replacing one that was minted and
-        never confirmed, stores it sealed under the TOTP key, and answers it
-        once as an `otpauth://` URI. Requires `OperatorPermission.ENROL`, what
-        an operator holds until a secret is confirmed; once one is, Conflict."""
-        ...
-
-    @abstractmethod
-    async def confirm_totp(self, admin: OperatorContext, totp_code: str) -> Identity:
-        """The first code confirms the secret, and from then on the operator
-        gate admits the identity only on a sign-in that verified a code. The
-        sign-in that confirmed it carried none, so the next request signs in
-        again with one. A code that does not match is ValidationFailed."""
-        ...
-
-    @abstractmethod
-    async def issue_operator_token(
-        self,
-        admin: OperatorContext,
-        operator_role: OperatorRole,
-        expires_in: timedelta | None = None,
-    ) -> IssuedOperatorToken:
-        """An operator token for the operator's own identity: one permission,
-        never wider than the operator's entry (`write` implies `read`),
-        expiring within the hour (3600 seconds when `expires_in` is None).
-        Refused (NotAuthorized) unless the operator stage came from a sign-in
-        that verified a second factor, so a token never mints a token. The
-        sign-in is exchanged once: it ends in the write that lands the token,
-        and a second mint with it is CredentialExpired, so a person signs in
-        again for each token. Shown once, stored as its digest; its `id`
-        names it in the list and the revoke."""
-        ...
+    # The operator's own credentials. A person's token comes from the
+    # operators' device sign-in (`TenancySignInManagerInterface`), and a
+    # machine identity's from the grant job.
 
     @abstractmethod
     async def get_operator_tokens(

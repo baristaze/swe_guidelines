@@ -14,12 +14,11 @@ from api_support import (
     build_container,
     callback_body,
     client_over,
-    code_at,
-    enrol_operator,
     login_token,
     run,
     seed_request,
     sign_in_as,
+    signed_in_operator,
 )
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -105,26 +104,6 @@ async def test_sign_in_is_rate_limited_per_client(tmp_path: Path) -> None:
 def test_the_sign_in_budget_is_generous() -> None:
     """Far above the traffic run, or a person clicking fast."""
     assert ApiSettings.model_validate({"_env_file": None}).login_rate_limit >= 1000
-
-
-async def test_a_guessed_second_factor_waits_before_its_next_try(
-    client: httpx.AsyncClient, container: AppContainer
-) -> None:
-    """Per email and in the database, beside the per-address limit: after the
-    free run of wrong codes even the right one is answered 429 with the wait."""
-    _, secret = await enrol_operator(client, container, "root@example.test", OperatorRole.WRITE)
-    login = bearer(await login_token(client, container, "root@example.test"))
-    for _ in range(container.settings.sign_in_free_failures):
-        wrong = await client.post(
-            "/v1/auth/second-factor", headers=login, json={"totp_code": "000000"}
-        )
-        assert wrong.status_code == 401, wrong.text
-    delayed = await client.post(
-        "/v1/auth/second-factor", headers=login, json={"totp_code": code_at(secret, 2)}
-    )
-    assert delayed.status_code == 429
-    assert delayed.json()["error"]["code"] == "sign_in_delayed"
-    assert int(delayed.headers["Retry-After"]) >= 1
 
 
 async def test_api_key_creation_replays_on_the_same_idempotency_key(
@@ -425,7 +404,7 @@ async def test_operator_routes_need_an_operator_sign_in(
 ) -> None:
     refused = await client.get("/v1/admin/orgs", headers=owner)
     assert refused.status_code == 401
-    admin, _ = await enrol_operator(client, container, "root@example.test", OperatorRole.WRITE)
+    admin = await signed_in_operator(client, container, "root@example.test", OperatorRole.WRITE)
     admitted = await client.get("/v1/admin/orgs", headers=admin)
     assert admitted.status_code == 200
     teams = [o["slug"] for o in admitted.json()["items"] if o["kind"] == "team"]
@@ -436,7 +415,7 @@ async def test_operators_delete_an_org(
     client: httpx.AsyncClient, container: AppContainer, owner: dict[str, str]
 ) -> None:
     org_id = (await client.get("/v1/orgs/current", headers=owner)).json()["id"]
-    admin, _ = await enrol_operator(client, container, "root@example.test", OperatorRole.WRITE)
+    admin = await signed_in_operator(client, container, "root@example.test", OperatorRole.WRITE)
 
     assert (await client.delete(f"/v1/admin/orgs/{org_id}", headers=owner)).status_code == 401
     closed = await client.delete(f"/v1/admin/orgs/{org_id}", headers=admin)
@@ -468,7 +447,7 @@ async def test_operators_delete_an_org(
 async def test_an_operator_never_deletes_a_personal_org(
     client: httpx.AsyncClient, container: AppContainer
 ) -> None:
-    admin, _ = await enrol_operator(client, container, "root@example.test", OperatorRole.WRITE)
+    admin = await signed_in_operator(client, container, "root@example.test", OperatorRole.WRITE)
     login = await login_token(client, container, OWNER["email"])
     places = await client.get("/v1/auth/memberships", headers=bearer(login))
     home = next(p["org"] for p in places.json()["items"] if p["org"]["kind"] == "personal")

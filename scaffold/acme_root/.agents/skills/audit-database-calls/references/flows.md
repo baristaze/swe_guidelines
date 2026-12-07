@@ -70,8 +70,10 @@ The helpers `headers`, `login`, `auth_session`, `personal_auth_session`, `drain`
 and `worker_request` import from `dbcalls_flows`, and the API tests' own helpers from
 `api_support` (`services/api/tests/api_support.py`, on the path once
 `dbcalls_flows` is imported): `add_member`, `seed_request`, and
-`enrol_operator(w.client, w.container, email, OperatorRole.READ)` for the
-operator plane's routes, with `OperatorRole` from `acme.om.context`.
+`signed_in_operator(w.client, w.container, email, OperatorRole.READ)` for
+the operator plane's routes (it grants the operator and answers the
+headers of the token their sign-in at the operators' twin answered), with
+`OperatorRole` from `acme.om.context`.
 The built-in `sweep` flow measures a pass at two tenant counts, so a
 pass's cost per tenant is a measure, not a guess. A flow that raises is
 named in the run's output and the next one runs; write each flow so it

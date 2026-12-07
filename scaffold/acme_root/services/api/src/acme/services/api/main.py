@@ -17,7 +17,7 @@ import uvicorn
 from pydantic import ValidationError
 
 from acme.infra.impl.local import InfraLocalImpl
-from acme.integrations.impl.configured import absent_integrations
+from acme.integrations.impl.configured import operators_only
 from acme.om.base import new_id
 from acme.om.context import AppContext, AppType, OperatorRole, RequestContext, Role
 from acme.om.exceptions import Conflict
@@ -38,8 +38,8 @@ log = logging.getLogger(__name__)
 LOCAL_TOKEN_HOLDER = "operator"
 """The local read operator, whose `read` token `make seed` and `acme-ops
 token --env local` mint and print on a local database. It has no secret in a
-cloud: there an operator's token is their own, minted after a sign-in with a
-code."""
+cloud: there an operator's token is their own, from the operators' sign-in
+through their identity-provider project."""
 
 
 def server_options(settings: ApiSettings) -> dict[str, Any]:
@@ -137,10 +137,14 @@ def grant_operator(args: argparse.Namespace) -> int:
     """The grant job's command, run as a one-off task on the deployed image,
     and locally the same way. It puts an identity on the operator allowlist
     or disables its entry, or mints the operator token of the provisioner or
-    the smoke identity. The task holds the database URLs and nothing else:
-    no queue, bucket, or application secret. So its managers run over the
-    database and over the local twins of the rest, which a grant reaches
-    only to publish its audit row on an in-process bus nobody listens to."""
+    the smoke identity. A person's grant first finds or creates their user
+    in the operators' identity-provider project and links it, in the commit
+    that writes the entry (ADR 0109). The task holds the database URLs and
+    the operators' project's client id and API key, and nothing else: no
+    queue, bucket, or other application secret. So its managers run over
+    the database, the operators' project, and the local twins of the rest,
+    which a grant reaches only to publish its audit row on an in-process bus
+    nobody listens to."""
 
     async def run() -> int:
         settings = ApiSettings()
@@ -150,7 +154,7 @@ def grant_operator(args: argparse.Namespace) -> int:
                 settings,
                 postgres_storage(settings),
                 InfraLocalImpl(Path(tmp)),
-                absent_integrations(),
+                operators_only(settings, settings.environment, settings.is_cloud_environment),
             )
             await container.start()
             try:
@@ -300,7 +304,10 @@ def main(argv: list[str] | None = None) -> int:
     p_boot.add_argument(
         "--operator",
         action="store_true",
-        help="put the owner on the operator allowlist; local only, like every seed",
+        help=(
+            "put the owner on the operator allowlist, unlinked: they sign onto the plane "
+            "once grant-operator grants them; local only, like every seed"
+        ),
     )
     p_boot.add_argument(
         "--operator-role",

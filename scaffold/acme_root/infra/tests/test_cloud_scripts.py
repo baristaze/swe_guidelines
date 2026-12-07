@@ -172,7 +172,7 @@ def test_create_refuses_to_run_for_real_without_the_cloudflare_token(tmp_path: P
 
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_create_refuses_to_run_for_real_on_placeholders(environment: str, tmp_path: Path) -> None:
-    """environments.json and each root's WorkOS client id ship as
+    """environments.json and each root's WorkOS client ids ship as
     placeholders, and a real run on them would act on accounts, names, and a
     repository nobody owns. It refuses before any command, and names each;
     the dry runs above print with them."""
@@ -191,7 +191,10 @@ def test_create_refuses_to_run_for_real_on_placeholders(environment: str, tmp_pa
     ):
         assert name in refusal
     root = ENVIRONMENTS["environments"][environment]["environment_root"]
-    assert f"workos_client_id in deployment/terraform/{root}/variables.tf" in refusal
+    assert (
+        f"workos_client_id or workos_operators_client_id in deployment/terraform/{root}/variables.tf"
+        in refusal
+    )
 
 
 def _tree_with_tracker(tmp_path: Path, tracker: dict[str, str]) -> Path:

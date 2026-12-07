@@ -5,8 +5,14 @@ from abc import ABC, abstractmethod
 from uuid import UUID
 
 from acme.integrations.identity import DeviceAuthorization
-from acme.om.context import IdentityContext, RequestContext, transition
-from acme.om.tenancy.types.issued import IssuedAuthSession, IssuedLogin, SignedOut, SignInStart
+from acme.om.context import IdentityContext, OperatorRole, RequestContext, transition
+from acme.om.tenancy.types.issued import (
+    IssuedAuthSession,
+    IssuedLogin,
+    IssuedOperatorToken,
+    SignedOut,
+    SignInStart,
+)
 from acme.om.tenancy.types.page import OrgMembershipPage
 
 
@@ -80,7 +86,38 @@ class TenancySignInManagerInterface(ABC):
     async def finish_device_sign_in(self, rctx: RequestContext, device_code: str) -> IssuedLogin:
         """System-internal: asks whether the person confirmed the device
         sign-in. When they did, it is finished as `sign_in_with_code` finishes
-        a browser's. SignInPending (or SignInSlowDown) while they have not;
+        a browser's, and keeps no provider session, since a terminal has no
+        browser to send to the logout. SignInPending (or SignInSlowDown) while
+        they have not; SignInRefused when they declined or the code expired."""
+        ...
+
+    @abstractmethod
+    @transition
+    async def start_operator_sign_in(self, rctx: RequestContext) -> DeviceAuthorization:
+        """System-internal: the operators' sign-in, the one way a person's
+        operator token is minted. A device sign-in at the operators'
+        identity-provider project, which holds operators alone and asks its
+        second factor at every sign-in (ADR 0109); the person confirms the
+        code at its address, and the caller polls with the device code.
+        Unavailable when this process has no operators' project."""
+        ...
+
+    @abstractmethod
+    @transition
+    async def finish_operator_sign_in(
+        self, rctx: RequestContext, device_code: str, operator_role: OperatorRole
+    ) -> IssuedOperatorToken:
+        """System-internal: the poll of the operators' sign-in. When the
+        person confirmed it, the answer is their operator token, with no step
+        of the app's own between: one permission, `operator_role`, never
+        wider than the allowlist entry (NotAuthorized otherwise), expiring
+        within the hour, stored as its digest, and recording the operators'
+        project's session that minted it, so that session's revocation ends
+        it. The operator is the identity linked to the user the operators'
+        project answered, by its issuer and subject alone, never by an email
+        (NotAnOperator when none is, or its entry is gone). A device code of
+        the customers' project is unknown there, and refused (SignInRefused).
+        SignInPending (or SignInSlowDown) while the person has not confirmed;
         SignInRefused when they declined or the code expired."""
         ...
 
@@ -98,19 +135,6 @@ class TenancySignInManagerInterface(ABC):
         the email or made with its personal org, as a first sign-in makes
         one. NotFound unless the process was built with `local_login_mint`
         on, which a deployed environment refuses at boot."""
-        ...
-
-    @abstractmethod
-    @transition
-    async def verify_second_factor(self, ictx: IdentityContext, totp_code: str) -> IssuedLogin:
-        """System-internal: a sign-in's second factor. The login presented is
-        answered with a new one that records the verified code, which the
-        operator gate asks for, and ends in the write that lands it, so a
-        person holds one sign-in at a time; a wrong code ends nothing. The
-        code is checked against the identity's enrolled secret and refused
-        when it was used already. A run of wrong codes for the email makes
-        the next one wait (SignInDelayed). Only a login credential is taken
-        (InvalidCredential otherwise)."""
         ...
 
     @abstractmethod
@@ -148,9 +172,8 @@ class TenancySignInManagerInterface(ABC):
     async def logout(self, ictx: IdentityContext, return_to: str | None = None) -> SignedOut:
         """System-internal: ending its own sign-in is an operation of the
         identity stage. Ends the credential the stage came from, whichever
-        it is: a session, announced so the socket it opened closes; a sign-in,
-        with or without its second factor; an operator token, which is the
-        operator's sign-out. It answers where the browser goes to end the
+        it is: a session, announced so the socket it opened closes; a
+        sign-in; an operator token, which is the operator's sign-out. It answers where the browser goes to end the
         identity provider's session behind it, when the sign-in left one
         there. `return_to` is where the provider sends the browser after: one
         of `sign_out_return_uris`, else refused; None leaves it to the

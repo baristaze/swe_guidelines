@@ -228,7 +228,10 @@ def install() -> None:
     pg_base.PgStorageBase._session_for = labelled  # type: ignore[method-assign]
 
 
-PROVIDERS = {"identity": "get_identity_provider"}
+PROVIDERS = {
+    "identity": "get_identity_provider",
+    "operator_identity": "get_operator_identity_provider",
+}
 IN_PROVIDER: contextvars.ContextVar[bool] = contextvars.ContextVar("audit_provider", default=False)
 
 
@@ -386,7 +389,6 @@ async def world(name: str) -> AsyncIterator[World]:
     settings = ApiSettings.model_validate(
         {
             **common,
-            "totp_encryption_key": "YWNtZS10ZXN0cy10b3RwLWtleS10aGlydHktdHdvISE=",
             "sentry_dsn": None,
             "otel_endpoint": None,
         }
@@ -394,7 +396,7 @@ async def world(name: str) -> AsyncIterator[World]:
     w = World(name)
     w.storage = postgres_storage(settings)
     w.idp = IdentityProviderTwinImpl()
-    w.integrations = IntegrationsOverImpl(w.idp)
+    w.integrations = IntegrationsOverImpl(w.idp, IdentityProviderTwinImpl(project="operators"))
     for label, getter in PROVIDERS.items():
         count_provider_calls(label, getattr(w.integrations, getter)())
     w.infra = InfraLocalImpl(Path(tempfile.mkdtemp(prefix=f"{name}_")))

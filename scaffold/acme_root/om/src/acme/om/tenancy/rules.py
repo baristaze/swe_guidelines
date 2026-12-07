@@ -1,23 +1,20 @@
 """Pure rules of the tenancy namespace: credential parsing, hashing, the
-role-to-permission tables and the role cap, the TOTP code, who a single
-sign-on admits, a person's time zone, where a list cursor cuts, and what
-an account's or an org's deletion asks. Values in, values out; no clock,
+role-to-permission tables and the role cap, who a single sign-on admits,
+a person's time zone, where a list cursor cuts, and what an account's or
+an org's deletion asks. Values in, values out; no clock,
 no storage, no settings. Both storage impls call the cursor rules; the
 relational one spells them in SQL and names the rule it mirrors."""
 
 import base64
 import hashlib
-import hmac
 import re
 import unicodedata
 from datetime import datetime, timedelta
-from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from acme.om.context import CredentialKind, OperatorPermission, OperatorRole, Permission, Role
 from acme.om.tenancy.types.org import Org
-from acme.timing import RetryPolicy
 
 MAX_API_KEY_TTL = timedelta(days=90)
 """The longest life a tenant may ask of an api key. `TenancyOptions.api_key_ttl`
@@ -59,9 +56,8 @@ def fold_email(email: str) -> str:
 
 
 def email_digest(email: str) -> str:
-    """What a sign-in looks an identity up by, and what the sign-in delay is
-    keyed on: the SHA-256 of the folded address, in hex, so every spelling of
-    an address has one digest. The database computes the same digest of the
+    """What a sign-in looks an identity up by: the SHA-256 of the folded
+    address, in hex, so every spelling of an address has one digest. The database computes the same digest of the
     stored address in a generated column, folding it too, so the two never
     disagree, whoever wrote the row."""
     return hashlib.sha256(fold_email(email).encode()).hexdigest()
@@ -111,55 +107,6 @@ resolves, so no mailbox stands behind it either."""
 
 def is_platform_email(email: str) -> bool:
     return fold_email(email).endswith("@" + PLATFORM_EMAIL_DOMAIN)
-
-
-TOTP_STEP = timedelta(seconds=30)
-TOTP_DIGITS = 6
-TOTP_WINDOW = 1
-"""RFC 6238 with the defaults every authenticator app assumes: HMAC-SHA1, a
-30-second step, six digits. A code is accepted one step either side of
-now, for a clock that drifts."""
-
-
-def totp_step(at: datetime) -> int:
-    """The RFC 6238 time step `at` falls in."""
-    return int(at.timestamp()) // int(TOTP_STEP.total_seconds())
-
-
-def totp_code(secret: bytes, step: int) -> str:
-    """The code of one time step (RFC 4226's HOTP over the step counter)."""
-    mac = hmac.new(secret, step.to_bytes(8, "big"), hashlib.sha1).digest()
-    offset = mac[-1] & 0x0F
-    value = int.from_bytes(mac[offset : offset + 4], "big") & 0x7FFFFFFF
-    return str(value % 10**TOTP_DIGITS).zfill(TOTP_DIGITS)
-
-
-def matching_totp_step(secret: bytes, code: str, at: datetime) -> int | None:
-    """The step a presented code belongs to, within the window around `at`,
-    or None when it matches none. Every step in the window is compared, in
-    constant time, so the answer's timing says nothing about which one
-    matched. Whether the step was used already is storage's to say."""
-    # ASCII digits alone: a digit of another script is no code, and the
-    # compare below raises on text that is not ASCII.
-    if len(code) != TOTP_DIGITS or not (code.isascii() and code.isdigit()):
-        return None
-    now = totp_step(at)
-    found: int | None = None
-    for step in range(now - TOTP_WINDOW, now + TOTP_WINDOW + 1):
-        if hmac.compare_digest(totp_code(secret, step), code):
-            found = step
-    return found
-
-
-def otpauth_uri(secret: bytes, account: str, issuer: str) -> str:
-    """The `otpauth://` URI an authenticator app reads from a QR code or a
-    paste: the base32 secret, the account, and the issuer."""
-    encoded = base64.b32encode(secret).decode().rstrip("=")
-    label = quote(f"{issuer}:{account}")
-    return (
-        f"otpauth://totp/{label}?secret={encoded}&issuer={quote(issuer)}"
-        f"&algorithm=SHA1&digits={TOTP_DIGITS}&period={int(TOTP_STEP.total_seconds())}"
-    )
 
 
 MAX_SLUG_LENGTH = 48
@@ -317,26 +264,6 @@ def is_after_newest_first(entity_id: UUID, cursor: UUID) -> bool:
     since an id is minted in time order; a row is on the next page when its
     id sorts strictly before the cursor's."""
     return entity_id < cursor
-
-
-def sign_in_delay(
-    failures: int,
-    last_failed_at: datetime | None,
-    now: datetime,
-    *,
-    free: int,
-    base: timedelta,
-    cap: timedelta,
-) -> timedelta:
-    """How long the next sign-in of an email waits before it is checked:
-    nothing for the first `free` failures of a run, then `base`, doubling
-    with each failure after, never more than `cap`, counted from the last
-    failure. Zero once that has passed."""
-    if failures < free or last_failed_at is None:
-        return timedelta(0)
-    policy = RetryPolicy(base=base.total_seconds(), cap=cap.total_seconds())
-    wait = timedelta(seconds=policy.wait(failures - free + 1))
-    return max(last_failed_at + wait - now, timedelta(0))
 
 
 def deadline_kept(presented: datetime, now: datetime, lifetime: timedelta) -> datetime:

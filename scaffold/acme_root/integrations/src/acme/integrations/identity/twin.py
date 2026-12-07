@@ -11,13 +11,22 @@ and `verify_domain` for an organization's admin proving a domain. Every id
 it mints says it is the twin's (`twin_`), so a row that holds one names its
 provenance, and carries a mark of the instance that minted it: two twins
 over one database, two test runs or a process started again, never hand
-two people the same subject."""
+two people the same subject.
+
+One class stands for both projects, an instance each (`project`): the
+operators' has its own issuer, its own webhook secret, and its own users and
+device sign-ins, so a device code or a delivery of one project is unknown
+to the other. Its users are named by their address instead of by a mark:
+the grant job and the API are two processes, each with a twin of its own,
+and the user the grant made must be the one the sign-in finds, as the
+provider holds one user per address in a project."""
 
 import base64
 import hashlib
 import itertools
 import json
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode
@@ -34,6 +43,7 @@ from acme.integrations.identity import (
     DeviceAuthorization,
     IdentityProviderInterface,
     InvitationState,
+    OperatorIdentityProviderInterface,
     PortalIntent,
     ProvidedDelivery,
     ProvidedInvitation,
@@ -44,12 +54,17 @@ from acme.integrations.identity import (
 from acme.integrations.identity.deliveries import sign, verified
 
 TWIN_ISSUER = "twin://identity"
+TWIN_OPERATORS_ISSUER = "twin://identity/operators"
 TWIN_AUTHORIZE = "https://identity.twin.invalid/authorize"
 TWIN_PORTAL = "https://identity.twin.invalid/portal"
 TWIN_DEVICE = "https://identity.twin.invalid/device"
 TWIN_LOGOUT = "https://identity.twin.invalid/logout"
 TWIN_WEBHOOK_SECRET = "twin-webhook-secret"
 """The secret the twin signs its deliveries with; never a real endpoint's."""
+TWIN_OPERATORS_WEBHOOK_SECRET = "twin-operators-webhook-secret"
+"""The operators' project's, which no delivery of the customers' passes."""
+
+TwinProject = Literal["customers", "operators"]
 
 
 def s256(verifier: str) -> str:
@@ -58,11 +73,18 @@ def s256(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
-class IdentityProviderTwinImpl(IdentityProviderInterface):
-    def __init__(self, clock: type[datetime] = datetime) -> None:
+class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProviderInterface):
+    def __init__(
+        self, clock: type[datetime] = datetime, *, project: TwinProject = "customers"
+    ) -> None:
         self._counter = itertools.count(1)
         self._mark = secrets.token_hex(4)
         self._clock = clock
+        self.project = project
+        self._issuer = TWIN_OPERATORS_ISSUER if project == "operators" else TWIN_ISSUER
+        self._secret = (
+            TWIN_OPERATORS_WEBHOOK_SECRET if project == "operators" else TWIN_WEBHOOK_SECRET
+        )
         self.users: dict[str, ProvidedUser] = {}
         self.organizations: dict[str, ProvidedOrganization] = {}
         self.invitations: dict[str, ProvidedInvitation] = {}
@@ -76,14 +98,20 @@ class IdentityProviderTwinImpl(IdentityProviderInterface):
         self.deleted_organizations: list[str] = []
         """Every organization the twin deleted, in order."""
         self.unavailable_for = 0
-        """How many of the next deletions answer as a provider that is down,
-        for a test of the retry."""
+        """How many of the next deletions, or users the grant creates, answer
+        as a provider that is down, for a test of the retry."""
 
     def _id(self, kind: str) -> str:
         return f"twin_{kind}_{self._mark}_{next(self._counter):06d}"
 
     def _now(self) -> datetime:
         return self._clock.now(UTC)
+
+    def _user_id(self, email: str) -> str:
+        if self.project == "operators":
+            digest = hashlib.sha256(email.lower().encode()).hexdigest()[:20]
+            return f"twin_operator_{digest}"
+        return self._id("user")
 
     # The person's side, driven by a test or a local process.
 
@@ -100,7 +128,7 @@ class IdentityProviderTwinImpl(IdentityProviderInterface):
             if existing.email == email:
                 return existing
         made = ProvidedUser(
-            id=self._id("user"),
+            id=self._user_id(email),
             email=email,
             email_verified=email_verified,
             first_name=first_name,
@@ -137,14 +165,20 @@ class IdentityProviderTwinImpl(IdentityProviderInterface):
             self._challenges[code] = code_challenge
         return code
 
-    def confirm_device(self, user_code: str, email: str, *, deny: bool = False) -> None:
-        """A person confirmed (or declined) the device sign-in shown as `user_code`."""
+    def confirm_device(self, user_code: str, email: str, *, deny: bool = False) -> str | None:
+        """A person confirmed (or declined) the device sign-in shown as
+        `user_code`: the twin's session the sign-in started, which a
+        `session.revoked` event names, or None when they declined."""
         for device_code in self._devices:
             if device_code.endswith(user_code):
-                self._devices[device_code] = (
-                    "denied" if deny else ProvidedSignIn(user=self.user(email))
+                if deny:
+                    self._devices[device_code] = "denied"
+                    return None
+                session_id = self._id("session")
+                self._devices[device_code] = ProvidedSignIn(
+                    user=self.user(email), session_id=session_id
                 )
-                return
+                return session_id
         raise KeyError(user_code)
 
     def expire_device(self, user_code: str) -> None:
@@ -179,7 +213,7 @@ class IdentityProviderTwinImpl(IdentityProviderInterface):
 
     @property
     def issuer(self) -> str:
-        return TWIN_ISSUER
+        return self._issuer
 
     @property
     def configured(self) -> bool:
@@ -255,6 +289,12 @@ class IdentityProviderTwinImpl(IdentityProviderInterface):
             raise DeviceExpired("the device code expired")
         del self._devices[device_code]
         return state
+
+    async def ensure_user(self, *, email: str, external_id: str) -> ProvidedUser:
+        if self.unavailable_for > 0:
+            self.unavailable_for -= 1
+            raise ProviderUnavailable("creating the user: the twin is down")
+        return self.user(email)
 
     async def ensure_organization(
         self, *, external_id: str, name: str, deadline: datetime | None = None
@@ -386,24 +426,24 @@ class IdentityProviderTwinImpl(IdentityProviderInterface):
                     del self.invitations[invitation_id]
 
     def signed_event(
-        self, event_type: str, data: dict[str, object], event_id: str | None = None
+        self, event_type: str, data: Mapping[str, object], event_id: str | None = None
     ) -> tuple[bytes, str]:
         """An event as the provider would deliver it: the body, and the
         signature header over it. The same `event_id` is the same delivery."""
         event = {
             "id": event_id or f"event_{next(self._counter)}",
             "event": event_type,
-            "data": data,
+            "data": dict(data),
             "created_at": self._clock.now(UTC).isoformat(),
         }
         payload = json.dumps(event).encode()
-        return payload, sign(payload, TWIN_WEBHOOK_SECRET)
+        return payload, sign(payload, self._secret)
 
     def verify_delivery(self, payload: bytes, signature: str | None) -> ProvidedDelivery:
-        return verified(payload, signature, TWIN_WEBHOOK_SECRET)
+        return verified(payload, signature, self._secret, self._issuer)
 
     def describe(self) -> str:
-        return "identity provider: the twin (in-process, local only)"
+        return f"identity provider, the {self.project}' project: the twin (in-process, local only)"
 
     async def start(self) -> None:
         return None

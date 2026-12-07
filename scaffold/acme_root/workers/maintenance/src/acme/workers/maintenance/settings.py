@@ -62,7 +62,6 @@ class MaintenanceSettings(StorageSettings, InfraSettings, IntegrationsSettings):
     # a deleted tenant's rows.
     tenancy_retention_days: int = Field(default=30, gt=0)
     socket_ticket_retention_hours: int = Field(default=24, gt=0)
-    sign_in_delay_retention_hours: int = Field(default=720, gt=0)
     media_retention_days: int = Field(default=1, gt=0)
     media_pending_expiry_hours: int = Field(default=24, gt=0)
     # How many days a living org's events are kept; the sweep trims what is

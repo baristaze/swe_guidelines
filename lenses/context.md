@@ -1012,7 +1012,7 @@ Operator Credentials.
 each agent skill authenticate to the operator plane; the operators'
 device sign-in, the poll that answers the token, the permission it
 grants, and how it finds the operator; where an operator token is
-minted (`issue_operator_token`, `grant_operator_token`), its expiry,
+minted (`finish_operator_sign_in`, `grant_operator_token`), its expiry,
 and how it is stored and found (`read_auth_session_by_digest`). The
 operators' project's webhook route, the secret it checks, and what each
 event ends; where the grant job puts the token it mints; the keys in

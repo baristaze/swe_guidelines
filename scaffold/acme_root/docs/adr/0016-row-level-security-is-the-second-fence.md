@@ -76,7 +76,7 @@ Two choices go beyond the guideline's shape.
 - **More tenant-less storage methods than the guideline lists
   (CTX-12).** The Second Fence names the sweeps and the lookups before an
   identity is known. The tree also takes no tenant where a method reads
-  or writes the two `system` tables (`identities`, `sign_in_delays`),
+  or writes the `system` table (`identities`),
   reads across tenants for the operator plane, steps from an identity to
   its tenants, keeps the system's size, or erases a person
   ([ADR 0041](0041-an-account-is-deleted-at-once-and-its-providers-by-the-queue.md)).

@@ -43,12 +43,10 @@ the tenancy namespace never keeps a credential it can be handed.
 answer made reached nobody. Its token was never shown, so it can never
 be presented, and it ends at its absolute lifetime like any other.
 
-**The second factor and the operator's mint follow the same rule**
-([ADR 0068](0068-an-operator-credential-ends-by-itself.md)).
-`POST /v1/auth/second-factor` takes a sign-in and a TOTP code, answers
-a new sign-in that records the code, and ends the one presented in the
-same write. An operator's sign-in with its code is exchanged once, for
-one operator token.
+**An operator's sign-in follows the same rule**
+([ADR 0068](0068-an-operator-credential-ends-by-itself.md)). The poll of
+the operators' device sign-in uses its code up, so a sign-in answers
+one operator token, once.
 
 ## Consequences
 

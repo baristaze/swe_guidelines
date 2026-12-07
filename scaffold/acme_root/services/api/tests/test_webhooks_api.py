@@ -1,7 +1,8 @@
-"""The identity provider's webhook over the in-process app: the route takes
+"""The identity provider's webhooks over the in-process app: a route takes
 the body byte for byte and the signature header, checks one against the
 other before anything is queued, and queues the delivery for the worker. It
-takes no credential and no rate limit; the signature is its check."""
+takes no credential and no rate limit; the signature is its check. The
+operators' project has a route and a secret of its own."""
 
 import json
 from datetime import timedelta
@@ -20,6 +21,7 @@ from acme.integrations.impl.configured import IntegrationsOverImpl, absent_integ
 from acme.services.api.container import AppContainer
 
 ROUTE = "/webhooks/identity"
+OPERATORS_ROUTE = "/webhooks/identity/operators"
 ORG = UUID("01a0eba7-0000-7000-8000-000000000001")
 
 
@@ -29,8 +31,15 @@ def twin() -> IdentityProviderTwinImpl:
 
 
 @pytest.fixture
-def container(tmp_path: Path, twin: IdentityProviderTwinImpl) -> AppContainer:
-    return build_container(tmp_path, integrations=IntegrationsOverImpl(twin))
+def operators() -> IdentityProviderTwinImpl:
+    return IdentityProviderTwinImpl(project="operators")
+
+
+@pytest.fixture
+def container(
+    tmp_path: Path, twin: IdentityProviderTwinImpl, operators: IdentityProviderTwinImpl
+) -> AppContainer:
+    return build_container(tmp_path, integrations=IntegrationsOverImpl(twin, operators))
 
 
 async def queued(container: AppContainer) -> list[bytes]:
@@ -74,6 +83,42 @@ async def test_a_signed_delivery_is_queued_once_with_its_event(
     )
 
 
+async def test_the_operators_route_checks_its_own_secret_and_queues_for_the_system(
+    client: httpx.AsyncClient,
+    container: AppContainer,
+    twin: IdentityProviderTwinImpl,
+    operators: IdentityProviderTwinImpl,
+) -> None:
+    """A delivery the customers' project signed is refused at the operators'
+    route, and one of theirs at the customers': each project's secret checks
+    its own route alone. What is queued names the operators' project, and
+    its issuer, for the worker that ends the tokens it names."""
+    data = {"id": "session_01", "user_id": "user_01"}
+    crossed = twin.signed_event("session.revoked", data, event_id="event_c")
+    answered = await client.post(
+        OPERATORS_ROUTE, content=crossed[0], headers={SIGNATURE_HEADER: crossed[1]}
+    )
+    assert answered.status_code == 400, answered.text
+    body, signature = operators.signed_event("session.revoked", data, event_id="event_o")
+    answered = await client.post(ROUTE, content=body, headers={SIGNATURE_HEADER: signature})
+    assert answered.status_code == 400, answered.text
+    assert await queued(container) == []
+
+    answered = await client.post(
+        OPERATORS_ROUTE, content=body, headers={SIGNATURE_HEADER: signature}
+    )
+    assert answered.status_code == 200, answered.text
+    [sent] = await queued(container)
+    message = json.loads(sent.decode("utf-8"))
+    assert message["provider"] == "operator_identity"
+    delivery = message["delivery"]
+    assert (delivery["issuer"], delivery["session_id"], delivery["user_id"]) == (
+        operators.issuer,
+        "session_01",
+        "user_01",
+    )
+
+
 async def test_a_bad_or_missing_signature_is_refused_and_queues_nothing(
     client: httpx.AsyncClient, container: AppContainer, twin: IdentityProviderTwinImpl
 ) -> None:
@@ -107,7 +152,7 @@ async def test_the_route_takes_no_credential_and_no_rate_limit(
     every signed delivery is queued."""
     container = build_container(
         tmp_path,
-        integrations=IntegrationsOverImpl(twin),
+        integrations=IntegrationsOverImpl(twin, IdentityProviderTwinImpl(project="operators")),
         login_rate_limit=SMALL_BUDGET,
         credential_rate_limit_writes=SMALL_BUDGET,
         failed_authentication_limit=SMALL_BUDGET,
@@ -140,7 +185,12 @@ async def test_a_process_with_no_secret_answers_503(tmp_path: Path, provider: st
             transport=httpx.MockTransport(workos_answers_invalid_grant),
             webhook_secret=None,
         )
-        container = build_container(tmp_path, integrations=IntegrationsOverImpl(workos))
+        container = build_container(
+            tmp_path,
+            integrations=IntegrationsOverImpl(
+                workos, IdentityProviderTwinImpl(project="operators")
+            ),
+        )
     body, signature = IdentityProviderTwinImpl().signed_event("user.created", {"id": "user_01"})
     async with client_over(container) as client:
         refused = await client.post(ROUTE, content=body, headers={SIGNATURE_HEADER: signature})

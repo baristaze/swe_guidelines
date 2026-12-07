@@ -1,5 +1,6 @@
 """An inbound delivery from the identity provider: its signature, and the ids
-it names.
+it names. Each project signs with its own endpoint's secret, so a delivery
+checks out under one project's secret alone.
 
 The provider signs `<timestamp>.<body>` with HMAC-SHA256 under the
 endpoint's secret, the timestamp in milliseconds, and sends
@@ -36,9 +37,12 @@ def sign(payload: bytes, secret: str, timestamp_ms: int | None = None) -> str:
     return f"t={at}, v1={digest}"
 
 
-def verified(payload: bytes, signature: str | None, secret: str) -> ProvidedDelivery:
-    """The delivery, once the check passes; `DeliveryRefused` otherwise. The
-    reason names what failed and never the secret or the header."""
+def verified(
+    payload: bytes, signature: str | None, secret: str, issuer: str | None = None
+) -> ProvidedDelivery:
+    """The delivery, once the check passes, stamped with `issuer`, the
+    project whose secret it checked out under; `DeliveryRefused` otherwise.
+    The reason names what failed and never the secret or the header."""
     if not signature:
         raise DeliveryRefused(f"no {SIGNATURE_HEADER} header")
     try:
@@ -64,13 +68,14 @@ def verified(payload: bytes, signature: str | None, secret: str) -> ProvidedDeli
         raise DeliveryRefused("the body is not JSON") from None
     if not isinstance(event, Mapping):
         raise DeliveryRefused("the body is not an event")
-    return delivery_of(event)
+    return delivery_of(event, issuer)
 
 
-def delivery_of(event: Mapping[str, Any]) -> ProvidedDelivery:
-    """The ids an event names: its own, and the organization it is about,
-    read from the organization object itself or from the `organization_id`
-    of the object it is about."""
+def delivery_of(event: Mapping[str, Any], issuer: str | None = None) -> ProvidedDelivery:
+    """The ids an event names: its own; the organization it is about, read
+    from the organization object itself or from the `organization_id` of the
+    object it is about; the user a `user.` event is about, or a `session.`
+    event's session and its user."""
     try:
         event_id = str(event["id"])
         event_type = str(event["event"])
@@ -86,13 +91,23 @@ def delivery_of(event: Mapping[str, Any]) -> ProvidedDelivery:
         external_id = _text(obj.get("external_id"))
     else:
         organization_id = _text(obj.get("organization_id"))
+    user_id: str | None = None
+    session_id: str | None = None
+    if event_type.startswith("user."):
+        user_id = _text(obj.get("id"))
+    elif event_type.startswith("session."):
+        session_id = _text(obj.get("id"))
+        user_id = _text(obj.get("user_id"))
     return ProvidedDelivery(
         key=uuid.uuid5(DELIVERY_NAMESPACE, event_id),
         event_id=event_id,
         event_type=event_type,
         created=created if created.tzinfo else created.replace(tzinfo=UTC),
+        issuer=issuer,
         organization_id=organization_id,
         organization_external_id=external_id,
+        user_id=user_id,
+        session_id=session_id,
     )
 
 

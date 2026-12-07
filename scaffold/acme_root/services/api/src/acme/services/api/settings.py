@@ -57,10 +57,9 @@ class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
     # This budget is per address, and one address is a crowd: a company
     # behind one gateway, a school, a shared runner. So it is sized for a
     # crowd signing in, not for one person. It covers every sign-in route:
-    # the start, the callback, the device sign-in and its polls, the local
-    # sign-in, and the second factor. The identity provider guards its own
-    # sign-in; the defence against guessing a second factor is the per-email
-    # delay below, which no crowd dilutes.
+    # the start, the callback, and both projects' device sign-ins and their
+    # polls. The identity provider guards its own sign-in, and asks the
+    # operators' second factor itself.
     login_rate_limit: int = 2000
     login_rate_window_seconds: int = 60
     # Each session and each api key has a budget of its own, reads (GET,
@@ -88,13 +87,6 @@ class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
     # sessions, one per open call of each tab, so it is sized for that.
     failed_authentication_limit: int = Field(default=1000, gt=0)
     failed_authentication_window_seconds: int = Field(default=60, gt=0)
-    # Past the per-address limit, which rides the cache and fails open: a run
-    # of wrong second-factor codes for one email makes the next one wait,
-    # counted in the database. The first `sign_in_free_failures` cost
-    # nothing; then the wait starts at the base and doubles, up to the cap.
-    sign_in_free_failures: int = Field(default=10, ge=1)
-    sign_in_delay_base_seconds: float = Field(default=1.0, gt=0)
-    sign_in_delay_cap_seconds: float = Field(default=30.0, gt=0)
     # How long a sign-in lasts before it must be exchanged for a session, and
     # how long a session lasts: from its exchange, whatever it is used for
     # (the absolute lifetime), and from its last use (the idle one). A
@@ -103,16 +95,10 @@ class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
     login_lifetime_seconds: int = Field(default=600, gt=0)
     auth_session_lifetime_seconds: int = Field(default=2592000, gt=0)
     auth_session_idle_lifetime_seconds: int = Field(default=1209600, gt=0)
-    # The longest an operator token lives, and what a mint that names no
-    # lifetime gets. An hour at most, whoever mints it.
+    # The longest an operator token lives, and what the operators' sign-in
+    # and a mint that names no lifetime give. An hour at most, whoever mints
+    # it.
     operator_token_max_lifetime_seconds: int = Field(default=3600, gt=0, le=3600)
-    # The key the operators' TOTP secrets are sealed under: a Fernet-shaped
-    # key (URL-safe base64 of 32 bytes), a process credential injected at
-    # start from the secret store like the database URL, and only into the
-    # API. No default: a process without it refuses every enrolment and every
-    # sign-in that presents a code, and says so; one of the wrong shape
-    # refuses to start.
-    totp_encryption_key: SecretStr | None = None
     # Where a sign-in at the identity provider may come back to: this
     # environment's portal callback. A deployed environment names its own
     # and nothing else, over https, never a local address; the local stack

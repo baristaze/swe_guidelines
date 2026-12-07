@@ -17,6 +17,8 @@ from acme.ops.workos import (
     AUTH_SESSION_IDLE_LIFETIME,
     AUTH_SESSION_LIFETIME,
     CREDENTIAL_CHECK_CODE,
+    Desired,
+    DesiredOperators,
     desired_file,
     load_desired,
     workos_bootstrap_command,
@@ -134,12 +136,14 @@ async def run(
     apply: bool,
     key: str | None = KEY,
     desired: str = DESIRED,
+    environment: str = "staging",
+    variable: str = "WORKOS_API_KEY",
 ) -> int:
     transport = api if isinstance(api, httpx.MockTransport) else httpx.MockTransport(api)
     return await workos_bootstrap_command(
-        argparse.Namespace(environment="staging", apply=apply),
+        argparse.Namespace(environment=environment, apply=apply),
         transport=transport,
-        environ={} if key is None else {"WORKOS_API_KEY": key},
+        environ={} if key is None else {variable: key},
         root=repo(tmp_path, desired),
     )
 
@@ -194,6 +198,7 @@ def test_the_committed_desired_state_names_both_applications() -> None:
     assert root is not None
     staging = load_desired(desired_file(root), "staging")
     production = load_desired(desired_file(root), "production")
+    assert isinstance(staging, Desired) and isinstance(production, Desired)
     assert staging.client_id == "client_STAGING_PLACEHOLDER"
     assert production.client_id == "client_PRODUCTION_PLACEHOLDER"
     assert "http://localhost:55173/auth/callback" in staging.redirect_uris
@@ -206,6 +211,19 @@ def test_the_committed_desired_state_names_both_applications() -> None:
     assert staging.api_key_variable != production.api_key_variable
     assert staging.webhooks == ("https://api.staging.acme.example/webhooks/identity",)
     assert production.webhooks == ("https://api.acme.example/webhooks/identity",)
+    operators = [
+        load_desired(desired_file(root), f"operators-{name}") for name in ("staging", "production")
+    ]
+    assert all(isinstance(o, DesiredOperators) for o in operators)
+    assert [o.webhooks for o in operators] == [
+        ("https://api.staging.acme.example/webhooks/identity/operators",),
+        ("https://api.acme.example/webhooks/identity/operators",),
+    ]
+    keys = {o.api_key_variable for o in operators} | {
+        staging.api_key_variable,
+        production.api_key_variable,
+    }
+    assert len(keys) == 4, "each application's key in a variable of its own"
 
 
 def test_a_default_that_is_not_a_redirect_is_refused(tmp_path: Path) -> None:
@@ -354,3 +372,63 @@ async def test_no_key_is_a_usage_error_that_names_the_variable(
     err = capsys.readouterr().err
     assert "WORKOS_API_KEY is not set" in err and f"API key of application {APP}" in err
     assert api.requests == []
+
+
+OPERATORS_HOOK = "https://api.staging.example.test/webhooks/identity/operators"
+OPERATORS = f"""
+operators-staging:
+  kind: operators
+  api_key_variable: WORKOS_OPERATORS_API_KEY
+  client_id: {APP}
+  webhooks:
+    - {OPERATORS_HOOK}
+"""
+
+
+async def test_an_operators_environment_proves_its_key_and_prints_its_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The operators' application signs in by the device sign-in alone: no
+    redirect is read or written. The key is proven first, the settings the
+    plane relies on are printed as checks, its sessions bounded at the hour
+    an operator token lasts, and the endpoint is read."""
+    api = FakeWorkOS(set(), endpoints={OPERATORS_HOOK: "enabled"})
+    for apply in (False, True):
+        code = await run(
+            tmp_path,
+            api,
+            apply=apply,
+            desired=OPERATORS,
+            environment="operators-staging",
+            variable="WORKOS_OPERATORS_API_KEY",
+        )
+        assert code == 0
+        out = capsys.readouterr().out
+        assert f"the operators' application {APP}" in out and f"key: application {APP}'s" in out
+        assert "multi-factor authentication: required, at every sign-in" in out
+        assert "sign-in methods: the email code alone" in out and "single sign-on" in out
+        assert "sign-up: off" in out
+        assert "maximum session length: 1 hour, an operator token's lifetime" in out
+        assert "inactivity timeout: 1 hour" in out and "Sessions tab" in out
+        assert f"webhook {OPERATORS_HOOK}: present" in out and "nothing to change" in out
+        assert KEY not in out and SIGNING_SECRET not in out
+    paths = {r.url.path for r in api.requests}
+    assert paths == {"/user_management/authenticate", "/webhook_endpoints"}
+
+
+async def test_an_operators_environment_without_its_endpoint_fails_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = FakeWorkOS(set())
+    code = await run(
+        tmp_path,
+        api,
+        apply=False,
+        desired=OPERATORS,
+        environment="operators-staging",
+        variable="WORKOS_OPERATORS_API_KEY",
+    )
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "subscribed to the session and user events" in out
+    assert "workos_operators_webhook_secret" in out

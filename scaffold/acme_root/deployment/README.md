@@ -13,7 +13,7 @@ Terraform. Nothing is clicked into place in either.
 | `docker/` | One Dockerfile per process (`api`, `maintenance`, `portal`): two stages, a non-root user, a liveness probe |
 | `terraform/` | The bootstrap roots (one per AWS account), the environment roots (staging, production), and the modules they call. [terraform/modules/README.md](terraform/modules/README.md) |
 | `cloud/` | `environments.json`, the values of one deployment; the first-time AWS setup; the sizes and what they cost. [cloud/README.md](cloud/README.md) |
-| `workos/environments.yaml` | The desired state of the identity provider's application per WorkOS environment, which `acme-ops workos-bootstrap` reconciles |
+| `workos/environments.yaml` | The desired state of the identity provider's applications per WorkOS environment, the customers' and the operators', which `acme-ops workos-bootstrap` reconciles |
 | `migration-inputs.json` | The files whose change makes a deploy run the migration |
 | `realtime-timeouts.json` | The idle and keep-alive timeouts the load balancer, the CDN, and the realtime socket share |
 
@@ -59,7 +59,8 @@ The steps, the rollback, and what to check at the approval are in
 ## A deployment of your own
 
 1. Set the deployment's values: every placeholder in
-   `cloud/environments.json`, `workos_client_id` in each
+   `cloud/environments.json`, `workos_client_id` and
+   `workos_operators_client_id` in each
    `terraform/environments/<env>/variables.tf`, and the owners in
    `.github/CODEOWNERS`.
 2. Set up the AWS organization, the accounts, and the profiles once, as

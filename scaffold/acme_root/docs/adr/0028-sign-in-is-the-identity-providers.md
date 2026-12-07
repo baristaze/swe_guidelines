@@ -44,12 +44,13 @@ the sign-up. An address the provider has not verified is refused.
 **Acme keeps no password.** There is no password form, no sign-up form,
 and no reset, and WorkOS keeps none either: a person proves an address
 by a code sent to it, or another provider proves it. No route signs a
-person in by address, on any stack. The per-address delay guards the
-second factor.
+person in by address, on any stack.
 
-**The operator's second factor is a step of its own.**
-`POST /v1/auth/second-factor` takes a sign-in and a TOTP code, and
-answers a new sign-in that records it.
+**Operators sign in through a project of their own.** The operators'
+identity-provider project holds operators alone and asks its second
+factor at every sign-in. Its device sign-in finds an operator by the
+issuer and the subject alone, and creates nothing
+([ADR 0109](0109-operators-sign-in-through-their-own-identity-project.md)).
 
 **The command line signs in with the provider's device flow.**
 `acme login` asks the API to start one (`POST /v1/auth/device`), prints

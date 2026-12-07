@@ -58,3 +58,27 @@ production:
   # made on the dashboard, with its secret in ACME_WORKOS_WEBHOOK_SECRET.
   webhooks:
     - https://api.acme.example/webhooks/identity
+
+# The operators' own WorkOS environments (ADR 0109): Acme Operators, the
+# application operators sign in through, whose users are operators alone.
+# It signs in by the device sign-in alone, so it holds no redirect. Its key
+# creates each operator's user, and in a deployed environment the grant task
+# alone holds it. Its Authentication settings have no API: the command
+# prints them as checks. `operators-staging` serves the local stack and
+# Acme's staging; `operators-production` serves production alone.
+operators-staging:
+  kind: operators
+  api_key_variable: WORKOS_OPERATORS_API_KEY
+  client_id: client_OPERATORS_STAGING_PLACEHOLDER
+  # Where it delivers its session and user events; the endpoint is made on
+  # that environment's dashboard, with its secret in
+  # ACME_WORKOS_OPERATORS_WEBHOOK_SECRET.
+  webhooks:
+    - https://api.staging.acme.example/webhooks/identity/operators
+
+operators-production:
+  kind: operators
+  api_key_variable: WORKOS_OPERATORS_PRODUCTION_API_KEY
+  client_id: client_OPERATORS_PRODUCTION_PLACEHOLDER
+  webhooks:
+    - https://api.acme.example/webhooks/identity/operators

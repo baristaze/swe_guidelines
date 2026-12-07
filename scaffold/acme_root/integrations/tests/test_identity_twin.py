@@ -4,6 +4,7 @@ person's side a test drives."""
 import pytest
 
 from acme.integrations.exceptions import (
+    DeliveryRefused,
     DeviceDenied,
     DeviceExpired,
     DevicePending,
@@ -26,7 +27,7 @@ async def test_a_code_is_exchanged_once_for_the_person_it_names() -> None:
     assert again.user.id == signed_in.user.id
 
 
-async def test_a_code_names_the_browser_session_and_a_device_none() -> None:
+async def test_a_code_and_a_device_name_their_session() -> None:
     twin = IdentityProviderTwinImpl()
     first = await twin.authenticate_code(twin.issue_code("dee@example.test"), code_verifier=None)
     second = await twin.authenticate_code(twin.issue_code("dee@example.test"), code_verifier=None)
@@ -34,9 +35,41 @@ async def test_a_code_names_the_browser_session_and_a_device_none() -> None:
     url = twin.logout_url(session_id=first.session_id, return_to="http://localhost/signed-out")
     assert f"session_id={first.session_id}" in url and "return_to=" in url and ".invalid/" in url
     started = await twin.start_device()
-    twin.confirm_device(started.user_code, "dee@example.test")
+    session_id = twin.confirm_device(started.user_code, "dee@example.test")
     device = await twin.authenticate_device(started.device_code)
-    assert device.session_id is None
+    assert device.session_id == session_id and session_id not in (first.session_id, None)
+
+
+async def test_the_operators_project_is_a_twin_of_its_own() -> None:
+    """Its own issuer, users, device sign-ins, and secret: a device code or a
+    delivery of the customers' project is unknown to it, and a user the grant
+    made in one process is the one another process's twin signs in."""
+    customers = IdentityProviderTwinImpl()
+    operators = IdentityProviderTwinImpl(project="operators")
+    assert operators.issuer != customers.issuer
+    started = await customers.start_device()
+    customers.confirm_device(started.user_code, "dee@example.test")
+    with pytest.raises(ProviderRefused):
+        await operators.authenticate_device(started.device_code)
+    payload, signature = customers.signed_event("session.revoked", {"id": "s", "user_id": "u"})
+    with pytest.raises(DeliveryRefused):
+        operators.verify_delivery(payload, signature)
+    granted = await operators.ensure_user(email="dee@example.test", external_id="identity-1")
+    elsewhere = IdentityProviderTwinImpl(project="operators")
+    mine = await elsewhere.start_device()
+    session_id = elsewhere.confirm_device(mine.user_code, "dee@example.test")
+    signed_in = await elsewhere.authenticate_device(mine.device_code)
+    assert signed_in.user.id == granted.id
+    assert granted.id != customers.user("dee@example.test").id
+    payload, signature = elsewhere.signed_event(
+        "session.revoked", {"id": session_id, "user_id": granted.id}
+    )
+    delivery = operators.verify_delivery(payload, signature)
+    assert (delivery.issuer, delivery.session_id, delivery.user_id) == (
+        operators.issuer,
+        session_id,
+        granted.id,
+    )
 
 
 async def test_a_code_issued_with_a_challenge_needs_its_verifier() -> None:

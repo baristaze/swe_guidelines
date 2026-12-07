@@ -34,7 +34,6 @@ from acme.om.tenancy.types.invitation import InvitationState
 from acme.om.tenancy.types.org import Org
 from acme.om.work.types.work_item import WorkKind, work_row_kind
 
-from contracts.second_factor import TOTP_KEY
 from contracts.signing_in import provider_login, tenancy_signing_in
 
 APP = AppContext(type=AppType.PORTAL, version="portal@test")
@@ -116,7 +115,7 @@ def manager(
         storage,
         relay,
         infra.get_cache(CacheScope.REALTIME_TICKET),
-        TenancyOptions(totp_encryption_key=TOTP_KEY),
+        TenancyOptions(),
         twin=twin,
     )
 

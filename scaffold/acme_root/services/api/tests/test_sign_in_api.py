@@ -1,13 +1,14 @@
 """Sign-in through the identity provider, over the whole API in-process with
-the provider's twin: the start, the callback, the device sign-in, and the
-second factor; and no route that signs a person in by address alone."""
+the provider's twins: the start, the callback, the device sign-in, and the
+operators' device sign-in; and no route that signs a person in by address
+alone."""
 
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
-from api_support import OWNER, bearer, build_container, login_token, seed_request
+from api_support import OWNER, bearer, build_container, seed_request
 from httpx import ASGITransport
 from pydantic import ValidationError
 
@@ -25,7 +26,11 @@ from acme.integrations.impl.configured import (
 from acme.services.api.app import create_app
 from acme.services.api.container import AppContainer
 from acme.services.api.settings import ApiSettings
-from acme.services.api.types.tenancy import IssuedAuthSessionView, IssuedLoginView
+from acme.services.api.types.tenancy import (
+    IssuedAuthSessionView,
+    IssuedLoginView,
+    IssuedOperatorTokenView,
+)
 
 CALLBACK = "http://localhost:55173/auth/callback"
 SIGNED_OUT = "http://localhost:55173/signed-out"
@@ -42,7 +47,10 @@ def twin() -> IdentityProviderTwinImpl:
 
 @pytest.fixture
 def container(tmp_path: Path, twin: IdentityProviderTwinImpl) -> AppContainer:
-    return build_container(tmp_path, integrations=IntegrationsOverImpl(twin))
+    return build_container(
+        tmp_path,
+        integrations=IntegrationsOverImpl(twin, IdentityProviderTwinImpl(project="operators")),
+    )
 
 
 async def test_the_start_answers_where_the_browser_goes(client: httpx.AsyncClient) -> None:
@@ -207,12 +215,13 @@ async def test_a_declined_device_sign_in_is_refused(
 SIGN_IN_ROUTES = {
     ("POST", "/v1/auth/callback"),
     ("POST", "/v1/auth/device/token"),
-    ("POST", "/v1/auth/second-factor"),
+    ("POST", "/v1/auth/operator/device/token"),
     ("POST", "/v1/auth/sessions"),
 }
-"""Every route under /v1/auth that answers a sign-in or a session: the
-provider's code, a device the person confirmed at the provider, and two
-that take a sign-in one of those made. A route added here is a door."""
+"""Every route under /v1/auth that answers a sign-in, a session, or an
+operator token: the provider's code, a device the person confirmed at the
+customers' project or at the operators', and the exchange of a sign-in one
+of those made. A route added here is a door."""
 
 
 async def test_no_route_signs_a_person_in_by_address(tmp_path: Path) -> None:
@@ -223,7 +232,8 @@ async def test_no_route_signs_a_person_in_by_address(tmp_path: Path) -> None:
     container = build_container(tmp_path, environment="local")
     app = create_app(container)
     answers = {
-        f"#/components/schemas/{view.__name__}" for view in (IssuedLoginView, IssuedAuthSessionView)
+        f"#/components/schemas/{view.__name__}"
+        for view in (IssuedLoginView, IssuedAuthSessionView, IssuedOperatorTokenView)
     }
     issuing = {
         (method.upper(), path)
@@ -256,20 +266,6 @@ async def test_no_route_signs_a_person_in_by_address(tmp_path: Path) -> None:
     for answer in refused:
         assert answer.status_code in (401, 422), answer.text
         assert "token" not in answer.json()
-
-
-async def test_the_second_factor_is_verified_on_a_sign_in_only(
-    client: httpx.AsyncClient, container: AppContainer
-) -> None:
-    """A person with no second factor enrolled is refused: the check is the
-    identity's, and a code nobody could have made is wrong either way."""
-    token = await login_token(client, container, "dee@example.test")
-    refused = await client.post(
-        "/v1/auth/second-factor", headers=bearer(token), json={"totp_code": "123456"}
-    )
-    assert refused.status_code == 422, refused.text
-    anonymous = await client.post("/v1/auth/second-factor", json={"totp_code": "123456"})
-    assert anonymous.status_code == 401, anonymous.text
 
 
 async def session_of(client: httpx.AsyncClient, login: httpx.Response) -> dict[str, str]:

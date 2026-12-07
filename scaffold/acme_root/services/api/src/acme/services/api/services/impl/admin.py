@@ -1,4 +1,3 @@
-from datetime import timedelta
 from uuid import UUID
 
 from acme.om.context import OperatorContext, OperatorPermission, OperatorRole
@@ -12,18 +11,13 @@ from acme.services.api.types.change_events import OperatorChangeEventView
 from acme.services.api.types.common import clamp_limit
 from acme.services.api.types.tenancy import (
     AddMemberRequest,
-    ConfirmTotpRequest,
     CreateOrgRequest,
-    IssuedOperatorTokenView,
-    IssuedTotpSecretView,
-    MintOperatorTokenRequest,
     OperatorTokenPageView,
     OperatorTokenView,
     OperatorView,
     OrgPageView,
     OrgView,
     SystemSizeView,
-    TotpConfirmedView,
     UserPageView,
     UserView,
 )
@@ -53,29 +47,6 @@ class AdminServiceImpl(AdminServiceInterface):
     async def me(self, admin: OperatorContext) -> OperatorView:
         role = OperatorRole.WRITE if admin.has(OperatorPermission.WRITE) else OperatorRole.READ
         return OperatorView(identity_id=admin.identity_id, email=admin.email, operator_role=role)
-
-    async def enrol_totp(self, admin: OperatorContext) -> IssuedTotpSecretView:
-        issued = await self._tenancy.enrol_totp(admin)
-        return IssuedTotpSecretView(otpauth_uri=issued.otpauth_uri)
-
-    async def confirm_totp(
-        self, admin: OperatorContext, body: ConfirmTotpRequest
-    ) -> TotpConfirmedView:
-        identity = await self._tenancy.confirm_totp(admin, body.totp_code)
-        assert identity.totp_confirmed_at is not None, "a confirmed secret has its instant"
-        return TotpConfirmedView(identity_id=identity.id, confirmed_at=identity.totp_confirmed_at)
-
-    async def mint_token(
-        self, admin: OperatorContext, body: MintOperatorTokenRequest
-    ) -> IssuedOperatorTokenView:
-        expires_in = None if body.expires_in is None else timedelta(seconds=body.expires_in)
-        issued = await self._tenancy.issue_operator_token(admin, body.permission, expires_in)
-        return IssuedOperatorTokenView(
-            id=issued.id,
-            token=issued.token,
-            expires_at=issued.expires_at,
-            permission=issued.operator_role,
-        )
 
     async def list_tokens(
         self, admin: OperatorContext, cursor: str | None, limit: int

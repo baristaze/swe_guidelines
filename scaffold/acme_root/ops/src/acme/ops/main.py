@@ -8,7 +8,6 @@ refused, or a WorkOS key that is not the application's."""
 
 import argparse
 import asyncio
-import getpass
 import json
 import subprocess
 import sys
@@ -17,7 +16,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from uuid import UUID
 
 import aioboto3
@@ -25,7 +24,7 @@ import httpx
 
 from acme.client.client import ApiClient
 from acme.client.transport import ApiError
-from acme.client.types.tenancy import OrgPageView, UserPageView
+from acme.client.types.tenancy import IssuedOperatorTokenView, OrgPageView, UserPageView
 from acme.infra.aws_clients import client_config
 from acme.ops.environments import (
     CLOUD_ENVIRONMENTS,
@@ -343,16 +342,19 @@ DEVICE_SLOW_DOWN_SECONDS = 5.0
 
 async def device_sign_in(
     client: ApiClient,
+    permission: Literal["read", "write"] = "read",
     *,
     sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
-) -> str:
-    """A person's sign-in through the identity provider, for a terminal with
-    no browser of its own: the code and the address go to stderr, the person
-    confirms them in any browser, and the answer is the sign-in credential.
-    Asked again every interval the start named, longer after each
-    `sign_in_slow_down`, until the device code expires."""
-    started = await client.start_device_sign_in()
+) -> IssuedOperatorTokenView:
+    """An operator's sign-in through the operators' own identity-provider
+    project, for a terminal with no browser of its own: the code and the
+    address go to stderr, the person confirms them in any browser, with the
+    email code that project asks at every sign-in, and the answer is the
+    operator token, carrying `permission`. Asked again every interval the
+    start named, longer after each `sign_in_slow_down`, until the device
+    code expires."""
+    started = await client.start_operator_sign_in()
     print(
         f"open {started.verification_uri_complete} and confirm the code {started.user_code}",
         file=sys.stderr,
@@ -362,7 +364,7 @@ async def device_sign_in(
     while clock() < deadline:
         await sleep(interval)
         try:
-            login = await client.finish_device_sign_in(started.device_code)
+            return await client.finish_operator_sign_in(started.device_code, permission)
         except ApiError as error:
             if error.code == "sign_in_slow_down":
                 interval += DEVICE_SLOW_DOWN_SECONDS
@@ -370,7 +372,6 @@ async def device_sign_in(
             if error.code == "sign_in_pending":
                 continue
             raise
-        return login.token
     raise ValueError("the sign-in was not confirmed before its code expired; run the command again")
 
 
@@ -384,8 +385,8 @@ class MintedToken:
 
 
 async def sign_out(client: ApiClient, token: str) -> None:
-    """Ends the credential given, best effort: a sign-in or a token nobody
-    needs any more. One the plane cannot reach now ends at its own expiry."""
+    """Ends the credential given, best effort: a token nobody needs any
+    more. One the plane cannot reach now ends at its own expiry."""
     try:
         await client.request("POST", "/v1/auth/logout", token=token)
     except ApiError, httpx.HTTPError:
@@ -400,48 +401,21 @@ async def mint_operator_token(
     transport: httpx.AsyncBaseTransport | None = None,
     *,
     sleep: Callable[[float], Awaitable[object]] | None = None,
-    permission: str = "read",
+    permission: Literal["read", "write"] = "read",
 ) -> MintedToken:
     """A person's operator token, `read` unless asked otherwise. The person
-    signs in through the identity provider on every stack, the local one
-    too, then the TOTP code is asked for here, in the person's own terminal, and goes only to the second-factor
-    route, which ends the sign-in it verified. The mint ends the verified
-    one in turn, so what is left is the token. A mint the plane refuses ends
-    nothing, so that sign-in is signed out here before the refusal goes on."""
+    signs in through the operators' own identity-provider project, the
+    local stack's too, and its second factor is asked there: the poll that
+    finds the sign-in confirmed answers the token, and leaves no sign-in of
+    the app's own to end. A permission wider than the person's entry is
+    refused with a 403."""
     async with ApiClient(
         env.api_url, app=OPERATOR_APP, app_version=app_version(), transport=transport
     ) as client:
-        login_token = await device_sign_in(client, sleep=sleep or asyncio.sleep)
-        code = (await asyncio.to_thread(getpass.getpass, "TOTP code: ")).strip()
-        try:
-            verified = await client.verify_second_factor(login_token, code)
-        except ApiError as error:
-            if not not_enrolled(error):
-                raise
-            await sign_out(client, login_token)
-            raise ValueError(
-                f"no second factor is enrolled for you on {env.name}, and an environment "
-                "created again holds none: enrol first (docs/runbooks/operator.md, The "
-                "second factor), then run this again"
-            ) from None
-        try:
-            minted = await client.request(
-                "POST", "/v1/admin/me/tokens", json={"permission": permission}, token=verified.token
-            )
-        except ApiError:
-            await sign_out(client, verified.token)
-            raise
-    return MintedToken(token=str(minted["token"]), id=UUID(str(minted["id"])))
-
-
-def not_enrolled(error: ApiError) -> bool:
-    """Whether the plane refused a sign-in's code because its identity has
-    enrolled no second factor yet."""
-    if error.code == "second_factor_not_enrolled":
-        return True
-    return error.code == "validation_failed" and error.message.startswith(
-        "no second factor is enrolled"
-    )
+        issued = await device_sign_in(client, permission, sleep=sleep or asyncio.sleep)
+    if issued.token is None:
+        raise ValueError("the sign-in answered no token; run the command again")
+    return MintedToken(token=issued.token, id=issued.id)
 
 
 def in_a_persons_terminal() -> bool:
@@ -450,7 +424,7 @@ def in_a_persons_terminal() -> bool:
     if not sys.stdin.isatty():
         print(
             "an operator's sign-in happens in a person's own terminal: the person signs "
-            "in and gives the TOTP code there, and no agent holds either",
+            "in and gives the email code there, and no agent holds either",
             file=sys.stderr,
         )
         return False
@@ -520,7 +494,7 @@ async def token_command(
     args: argparse.Namespace, transport: httpx.AsyncBaseTransport | None = None
 ) -> int:
     """Writes an operator token into its file without printing it: the
-    operator's, minted after a sign-in with the second factor, into the
+    operator's, answered by their sign-in at the operators' project, into the
     environment's file, or the provisioner's, copied from the secret the grant
     job wrote, into the provisioner's file beside it. On the local stack
     either is the local operator's that `make seed` made, minted by the grant
@@ -604,8 +578,9 @@ async def work_requeue_command(
     args: argparse.Namespace, transport: httpx.AsyncBaseTransport | None = None
 ) -> int:
     """Sends one failed work item back to the queue. A write, so it is a
-    person's one named step: the person signs in with the second factor, and
-    a `write` token is minted for this call, used once, and kept nowhere.
+    person's one named step: the person signs in at the operators' project,
+    with its second factor, for a `write` token for this call, used once,
+    and kept nowhere.
     The env file keeps the `read` token it had, and an agent that holds it
     cannot run this. The `write` token is signed out once the call is made,
     so it ends then and not an hour later."""
@@ -732,7 +707,11 @@ def build_parser() -> argparse.ArgumentParser:
         "workos-bootstrap",
         help="reconcile the WorkOS application with deployment/workos/environments.yaml",
     )
-    p_workos.add_argument("--environment", required=True, help="staging or production")
+    p_workos.add_argument(
+        "--environment",
+        required=True,
+        help="staging, production, operators-staging, or operators-production",
+    )
     p_workos.add_argument(
         "--apply", action="store_true", help="make the changes; without it, only say them"
     )

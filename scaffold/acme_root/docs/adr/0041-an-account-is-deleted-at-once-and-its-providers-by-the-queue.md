@@ -30,11 +30,10 @@ refusals: `409 last_owner`, whose envelope names each org by id, name,
 and slug, and `403 operator_role_held`. Then one named atomic write,
 `TenancyStorageInterface.delete_person`, deletes:
 
-- the identity, with its second factor;
+- the identity, with its link to the operators' project;
 - every user it is, in any org, with their memberships, auth sessions, API
   keys, and socket tickets;
-- its sign-ins and operator tokens, and the sign-in delay of its
-  address;
+- its sign-ins and operator tokens;
 - every invitation sent to that address or accepted by one of its
   users.
 

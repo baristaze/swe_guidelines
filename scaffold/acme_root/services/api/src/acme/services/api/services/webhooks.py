@@ -28,3 +28,12 @@ class WebhooksServiceInterface(ABC):
         delivery that fails the check is refused before anything is
         queued."""
         ...
+
+    @abstractmethod
+    async def receive_operator_identity(
+        self, rctx: RequestContext, delivery: SignedDelivery
+    ) -> DeliveryReceivedView:
+        """The same for the operators' project, with its own signing secret:
+        the delivery is queued for the worker that ends the operator tokens
+        it names, stamped with that project's issuer."""
+        ...

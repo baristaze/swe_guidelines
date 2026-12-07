@@ -56,13 +56,14 @@ def new_operator_token(
     operator_role: OperatorRole,
     expires_in: timedelta | None,
     most: timedelta,
+    provider_session_id: str | None = None,
 ) -> tuple[IssuedOperatorToken, AuthSession]:
     """An operator token for one identity and the row that keeps it: one
     permission, an hour at most, a session of kind `operator_token` under the
-    system scope, kept as its digest. The two entry points, a signed-in
-    operator's mint and the grant job's, authorize before they call this, and
-    each lands the row its own way: the mint ends the sign-in in the same
-    write, the grant job has none to end."""
+    system scope, kept as its digest. The two entry points, the operators'
+    device sign-in and the grant job's mint, authorize before they call
+    this. The sign-in's token records the operators' project's session that
+    minted it, `provider_session_id`; the grant job's has none."""
     ttl = most if expires_in is None else expires_in
     if not timedelta(0) < ttl <= most:
         raise ValidationFailed(
@@ -81,6 +82,7 @@ def new_operator_token(
         credential_kind=CredentialKind.OPERATOR_TOKEN,
         expires_at=now + ttl,
         operator_role=operator_role,
+        provider_session_id=provider_session_id,
     )
     issued = IssuedOperatorToken(
         id=session.id, token=token, expires_at=session.expires_at, operator_role=operator_role
@@ -98,8 +100,7 @@ async def exchange_sign_in(
     storage: TenancyStorageInterface, org_id: UUID, auth_session: AuthSession, ended: AuthSession
 ) -> None:
     """Lands `session` in `org_id` and the sign-in it came from, ended, in one
-    write, so a sign-in is exchanged once: for a tenant auth session, for the
-    sign-in its second factor verified, or for an operator token. A second
+    write, so a sign-in is exchanged once for a tenant auth session. A second
     exchange of it, a retry after a lost answer among them, is refused, and
     the person signs in again."""
     try:

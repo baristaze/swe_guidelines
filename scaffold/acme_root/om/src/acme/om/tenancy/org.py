@@ -68,8 +68,7 @@ class TenancyOrgManagerInterface(ABC):
 
         One commit erases the person (`TenancyStorageInterface.delete_person`):
         the identity, their user and membership in every org, every
-        credential they hold, each live one announced as revoked, and the
-        sign-in delay of their address. What they made in a team org stays
+        credential they hold, each live one announced as revoked. What they made in a team org stays
         the org's, under an id that no longer names anyone. The same commit
         asks for the rest: in their personal org, the provider's side goes
         and then the org itself (`DELETE_ACCOUNT`). The answer says where the browser goes to

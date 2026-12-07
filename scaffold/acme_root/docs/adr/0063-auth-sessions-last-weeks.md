@@ -60,7 +60,7 @@ it.
   reads it. An open socket closes at once when the bus carries the
   revocation, and within one recheck, five minutes, when it does not.
 - An operator token keeps its own bound, an hour at most: the operator
-  plane needs a second factor.
+  plane reads across tenants.
 - An API key keeps its own expiry and its cap of 90 days.
 - A sign-in is exchanged within ten minutes
   (`ACME_LOGIN_LIFETIME_SECONDS`).

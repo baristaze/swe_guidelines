@@ -1,7 +1,8 @@
 """`acme-ops token`: a token goes into its file and nowhere else, the
 operator's into the env file and the provisioner's into the provisioner's file
-beside it. The operator's is minted only in a person's own terminal, after a
-sign-in through the identity provider and the second factor; the
+beside it. The operator's is answered only in a person's own terminal, by a
+sign-in at the operators' identity-provider project, which asks its second
+factor there; the
 provisioner's is copied from the secret the grant job wrote, in a cloud
 environment. On the local stack
 each is the local operator's the seed made, minted by the grant command. The operator lists
@@ -19,6 +20,7 @@ import httpx
 import pytest
 
 from acme.client.client import ApiClient
+from acme.client.transport import ApiError
 from acme.ops import main as ops_main
 from acme.ops.environments import LOCAL_OPERATORS, parse_env_file
 from acme.ops.main import device_sign_in, token_command, work_requeue_command
@@ -37,7 +39,6 @@ class Terminal(io.StringIO):
         return True
 
 
-LOGIN = {"expires_at": "2026-09-20T12:00:00Z", "memberships": []}
 MINTED_ID = UUID(int=7)
 DEVICE = {
     "device_code": "dev_secret",
@@ -50,49 +51,42 @@ DEVICE = {
 
 
 class SignInRoutes:
-    """The device sign-in, answered pending `pending` times (the first of them
-    a slow-down), then the second factor and the mint."""
+    """The operators' device sign-in, answered pending `pending` times (the
+    first of them a slow-down), then the token, or the refusal of an
+    `poll_status` other than 200."""
 
-    def __init__(self, pending: int = 2, mint_status: int = 200, enrolled: bool = True) -> None:
+    def __init__(self, pending: int = 2, poll_status: int = 200) -> None:
         self.pending = pending
-        self.mint_status = mint_status
-        self.enrolled = enrolled
+        self.poll_status = poll_status
         self.paths: list[str] = []
+        self.asked: list[object] = []
         self.signed_out: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         self.paths.append(path)
         body = json.loads(request.content) if request.content else {}
-        if path == "/v1/auth/device":
+        if path == "/v1/auth/operator/device":
+            assert "authorization" not in request.headers
             return httpx.Response(200, json=DEVICE)
-        if path == "/v1/auth/device/token":
-            assert body == {"device_code": "dev_secret"}
+        if path == "/v1/auth/operator/device/token":
+            assert "authorization" not in request.headers
+            assert body["device_code"] == "dev_secret"
             if self.pending > 0:
                 code = "sign_in_slow_down" if self.pending == 2 else "sign_in_pending"
                 self.pending -= 1
                 return httpx.Response(400, json={"error": {"code": code, "message": "wait"}})
-            return httpx.Response(200, json={"token": "lgn_first", **LOGIN})
-        if path == "/v1/auth/second-factor":
-            assert request.headers["authorization"] == "Bearer lgn_first"
-            assert body == {"totp_code": "123456"}
-            if not self.enrolled:
-                refusal = {
-                    "code": "validation_failed",
-                    "message": "no second factor is enrolled for this sign-in",
-                }
-                return httpx.Response(400, json={"error": refusal})
-            return httpx.Response(200, json={"token": "lgn_verified", **LOGIN})
-        if path == "/v1/admin/me/tokens":
-            assert request.headers["authorization"] == "Bearer lgn_verified"
-            # The sign-in is the mint's key: it ends in the write that lands
-            # the token, so no Idempotency-Key is sent.
-            assert "idempotency-key" not in request.headers
-            if self.mint_status != 200:
+            self.asked.append(body["permission"])
+            if self.poll_status != 200:
                 refusal = {"code": "not_authorized", "message": "operator lacks write"}
-                return httpx.Response(self.mint_status, json={"error": refusal})
-            minted = {"id": str(MINTED_ID), "token": "opt_minted", "expires_at": "x"}
-            return httpx.Response(200, json=minted)
+                return httpx.Response(self.poll_status, json={"error": refusal})
+            issued = {
+                "id": str(MINTED_ID),
+                "token": "opt_minted",
+                "permission": body["permission"],
+                "expires_at": "2026-09-20T12:00:00Z",
+            }
+            return httpx.Response(200, json=issued)
         if path == "/v1/auth/logout":
             self.signed_out.append(request.headers["authorization"].removeprefix("Bearer "))
             return httpx.Response(200, json={})
@@ -111,8 +105,9 @@ async def test_a_device_sign_in_waits_the_interval_and_longer_after_a_slow_down(
     async with ApiClient(
         "http://test", app="admin", app_version="ops@test", transport=httpx.MockTransport(routes)
     ) as client:
-        token = await device_sign_in(client, sleep=sleep, clock=lambda: 0.0)
-    assert token == "lgn_first"
+        issued = await device_sign_in(client, sleep=sleep, clock=lambda: 0.0)
+    assert (issued.token, issued.id) == ("opt_minted", MINTED_ID)
+    assert routes.asked == ["read"], "read unless asked otherwise"
     assert waits == [5.0, 10.0, 10.0]
     err = capsys.readouterr().err
     assert "ABCD-EFGH" in err and "dev_secret" not in err
@@ -138,7 +133,6 @@ async def test_the_operator_token_is_minted_in_a_terminal_and_written_unprinted(
     file = env_file(tmp_path, "staging")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr(ops_main.getpass, "getpass", lambda prompt: "123456")
 
     async def no_wait(seconds: float) -> None:
         return None
@@ -150,39 +144,37 @@ async def test_the_operator_token_is_minted_in_a_terminal_and_written_unprinted(
         transport=httpx.MockTransport(routes),
     )
     assert code == 0
-    assert routes.paths[0] == "/v1/auth/device"
+    assert routes.paths[0] == "/v1/auth/operator/device"
     assert "ACME_OPERATOR_TOKEN=opt_minted\n" in file.read_text()
     captured = capsys.readouterr()
     assert "opt_minted" not in captured.out + captured.err
-    assert "lgn_" not in captured.out + captured.err
     assert f"--revoke {MINTED_ID}" in captured.out, "the id is no secret, and ends it sooner"
-    assert routes.signed_out == [], "the mint ended the sign-in itself"
+    assert routes.signed_out == [], "the poll left no sign-in of the app's own to end"
 
 
-async def test_an_operator_who_has_not_enrolled_is_told_to_enrol(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+async def test_a_poll_the_plane_refuses_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A recreated environment's database holds no enrolment, so an operator
-    # of the one before is not enrolled there: the run says what to do, ends
-    # the sign-in it holds, and writes nothing.
+    # A recreated environment's database holds no grant, so a person of the
+    # one before is no operator there: the poll is refused, and the run ends
+    # with the refusal and writes nothing.
     file = env_file(tmp_path, "staging")
     before = file.read_text()
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr(ops_main.getpass, "getpass", lambda prompt: "123456")
 
     async def no_wait(seconds: float) -> None:
         return None
 
     monkeypatch.setattr(ops_main.asyncio, "sleep", no_wait)
-    routes = SignInRoutes(pending=0, enrolled=False)
-    with pytest.raises(ValueError, match=r"enrol first .*The second factor"):
+    routes = SignInRoutes(pending=0, poll_status=403)
+    with pytest.raises(ApiError) as refused:
         await token_command(
             argparse.Namespace(env="staging", identity="operator", profile=None),
             transport=httpx.MockTransport(routes),
         )
-    assert routes.signed_out == ["lgn_first"]
-    assert "/v1/admin/me/tokens" not in routes.paths
+    assert refused.value.status == 403
+    assert routes.signed_out == []
     assert file.read_text() == before
 
 
@@ -311,18 +303,15 @@ async def test_the_provisioner_token_is_never_read_under_an_investigate_profile(
 
 
 class RequeueRoutes(SignInRoutes):
-    """The sign-in, a `write` mint, and the requeue the plane answers with
-    `status` and `body`."""
+    """The sign-in, its `write` token, and the requeue the plane answers
+    with `status` and `body`."""
 
     def __init__(self, status: int, body: dict[str, object]) -> None:
         super().__init__(pending=0)
         self.status = status
         self.body = body
-        self.minted: list[object] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/v1/admin/me/tokens":
-            self.minted.append(json.loads(request.content)["permission"])
         if request.url.path.endswith("/requeue"):
             self.paths.append(request.url.path)
             assert request.headers["authorization"] == "Bearer opt_minted"
@@ -348,7 +337,6 @@ async def test_a_requeue_mints_a_write_token_for_itself_and_keeps_it_nowhere(
     before = file.read_text()
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr(ops_main.getpass, "getpass", lambda prompt: "123456")
     monkeypatch.setattr(ops_main.asyncio, "sleep", no_wait)
     routes = RequeueRoutes(
         200,
@@ -366,7 +354,7 @@ async def test_a_requeue_mints_a_write_token_for_itself_and_keeps_it_nowhere(
     )
     code = await work_requeue_command(requeue_args(), transport=httpx.MockTransport(routes))
     assert code == 0
-    assert routes.minted == ["write"]
+    assert routes.asked == ["write"]
     assert f"/v1/admin/orgs/{ORG}/work/{ITEM}/requeue" in routes.paths
     assert routes.paths[-1] == "/v1/auth/logout" and routes.signed_out == ["opt_minted"]
     assert file.read_text() == before, "the write token goes into no file"
@@ -381,7 +369,6 @@ async def test_a_requeue_the_plane_refuses_says_why_and_exits_one(
     env_file(tmp_path, "local")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr(ops_main.getpass, "getpass", lambda prompt: "123456")
     monkeypatch.setattr(ops_main.asyncio, "sleep", no_wait)
     refusal: dict[str, object] = {
         "error": {"code": "work_not_failed", "message": "work item is queued, not failed"}
@@ -393,22 +380,21 @@ async def test_a_requeue_the_plane_refuses_says_why_and_exits_one(
     assert routes.signed_out == ["opt_minted"], "refused or not, the write token ends"
 
 
-async def test_a_mint_the_plane_refuses_signs_the_sign_in_out(
+async def test_a_requeue_by_an_entry_without_write_is_refused_at_the_sign_in(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A refused mint ends nothing, so the sign-in with its code would live
-    its ten minutes: the command signs it out before it says why."""
+    """The poll refuses a permission wider than the entry, and answers no
+    token: the command says why, and there is nothing to sign out."""
     env_file(tmp_path, "local")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr(ops_main.getpass, "getpass", lambda prompt: "123456")
     monkeypatch.setattr(ops_main.asyncio, "sleep", no_wait)
     routes = RequeueRoutes(200, {})
-    routes.mint_status = 403
+    routes.poll_status = 403
     code = await work_requeue_command(requeue_args(), transport=httpx.MockTransport(routes))
     assert code == 1
     assert "does not carry write" in capsys.readouterr().err
-    assert routes.signed_out == ["lgn_verified"]
+    assert routes.signed_out == []
     assert not any(path.endswith("/requeue") for path in routes.paths)
 
 

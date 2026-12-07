@@ -103,8 +103,8 @@ async def current_identity(
     tenant-less sign-in credential proves it, and so does a live session,
     which proves its user's identity as well as its tenant, and an operator
     token, which reaches the operator gate and nothing else. The operator
-    gate then takes the sign-in credential, with its second factor, or the
-    operator token. The limits are the tenant stage's."""
+    gate then takes the operator token alone. The limits are the tenant
+    stage's."""
     tenancy = container_of(request).managers.tenancy
     credential = bearer_of(authorization)
     async with failures_counted(request):

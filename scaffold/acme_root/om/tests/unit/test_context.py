@@ -11,6 +11,7 @@ from pydantic import ValidationError
 import acme.om
 from acme.infra.cache import CacheScope
 from acme.infra.impl.local import InfraLocalImpl
+from acme.integrations.identity.absent import IdentityProviderAbsentImpl
 from acme.integrations.identity.twin import IdentityProviderTwinImpl
 from acme.om.base import EMPTY_UUID, new_id
 from acme.om.change_events.storage.impl.memory import ChangeEventStorageMemoryImpl
@@ -67,6 +68,7 @@ def manager(tmp_path: Path) -> TenancyManagerInterface:
         infra.get_cache(CacheScope.REALTIME_TICKET),
         TenancyOptions(),
         identity_provider=twin,
+        operator_identity_provider=IdentityProviderAbsentImpl(),
     )
     return signing_in(manager, twin)
 
@@ -180,11 +182,13 @@ async def test_admit_operator_produces_the_operator_stage_for_operators_only(
         operator_role=OperatorRole.WRITE,
     )
     login = await provider_login(manager, "ann@example.test")
-    with pytest.raises(NotAnOperator):
+    with pytest.raises(InvalidCredential):
         await manager.admit_operator(await manager.authenticate_login(request(), login.token))
+    with pytest.raises(NotAnOperator):
+        await manager.grant_operator_token(request(), "ann@example.test")
 
-    # Admitted on the operator token the grant job mints; the sign-in with a
-    # second factor is the tenancy manager's tests' subject.
+    # Admitted on the operator token the grant job mints; the operators' own
+    # sign-in is the tenancy manager's tests' subject.
     root = await manager.grant_operator_token(request(), "root@example.test")
     ictx = await manager.authenticate_login(request(), root.token)
     admin = await manager.admit_operator(ictx)

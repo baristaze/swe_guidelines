@@ -40,6 +40,17 @@ prompt. The command prints the two lifetimes Acme gives its own sessions,
 as the values to set there, so a new tab asks for a sign-in when a Acme
 session would have ended (ADR 0063).
 
+An operators' environment (`kind: operators`, ADR 0109) holds the
+application operators sign in through, by its device sign-in alone, so it
+has no redirect or sign-out field to reconcile. Its key is proven the same
+way, its webhook endpoint read the same way, and the three Authentication
+settings the operator plane relies on are printed as checks, since no API
+reads or writes them: multi-factor authentication required, the email code
+the one sign-in method, and sign-up off. Its Sessions tab's two bounds are
+printed too, at the hour an operator token lasts: a device sign-in inside a
+live session there skips the second factor, so the factor holds at every
+sign-in only when no session outlives a token.
+
 The API key comes from the variable the desired state names for the
 environment, and never appears in anything this prints."""
 
@@ -75,6 +86,23 @@ LEFT_TO_AUTHKIT = (
 AUTH_SESSION_LIFETIME = timedelta(days=30)
 WEBHOOKS = "the environment's Webhooks page"
 AUTH_SESSION_IDLE_LIFETIME = timedelta(days=14)
+# An operator token's longest life (`MAX_OPERATOR_TOKEN_TTL`, ADR 0109): the
+# operators' Sessions tab's two bounds match it.
+OPERATOR_TOKEN_LIFETIME = timedelta(hours=1)
+# The operators' environment's Authentication settings the operator plane
+# relies on (ADR 0109): the provider asks the factor, so the app asks none.
+OPERATORS_AUTHENTICATION = (
+    (
+        "multi-factor authentication",
+        "required, at every sign-in, and enrolled at the first",
+    ),
+    (
+        "sign-in methods",
+        "the email code alone: passwords, single sign-on, and every OAuth provider off "
+        "(a sign-in through single sign-on skips the environment's multi-factor requirement)",
+    ),
+    ("sign-up", "off: the grant job creates every operator's user"),
+)
 
 
 @dataclass(frozen=True)
@@ -91,6 +119,17 @@ class Desired:
     webhooks: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class DesiredOperators:
+    """An operators' environment: its application signs in by the device
+    sign-in alone, and holds no redirect."""
+
+    environment: str
+    api_key_variable: str
+    client_id: str
+    webhooks: tuple[str, ...]
+
+
 def desired_file(root: Path | None = None) -> Path:
     top = root or repository_root()
     if top is None:
@@ -98,12 +137,19 @@ def desired_file(root: Path | None = None) -> Path:
     return top / "deployment" / "workos" / "environments.yaml"
 
 
-def load_desired(path: Path, environment: str) -> Desired:
+def load_desired(path: Path, environment: str) -> Desired | DesiredOperators:
     loaded: Any = yaml.safe_load(path.read_text())
     if not isinstance(loaded, dict) or environment not in loaded:
         names = ", ".join(sorted(loaded)) if isinstance(loaded, dict) else "none"
         raise ValueError(f"{path} names no WorkOS environment {environment!r} (it names {names})")
     entry = loaded[environment]
+    if entry.get("kind") == "operators":
+        return DesiredOperators(
+            environment=environment,
+            api_key_variable=str(entry["api_key_variable"]),
+            client_id=str(entry["client_id"]),
+            webhooks=tuple(str(w) for w in entry.get("webhooks") or ()),
+        )
     redirect_uris = tuple(str(u) for u in entry["redirect_uris"])
     default = str(entry["default_redirect_uri"])
     if default not in redirect_uris:
@@ -264,10 +310,10 @@ class Outcome:
         return FAILED if self.missing else OK
 
 
-async def reconcile(desired: Desired, workos: WorkOS, *, apply: bool) -> Outcome:
-    outcome = Outcome(lines=[])
+async def proven(desired: Desired | DesiredOperators, workos: WorkOS, outcome: Outcome) -> bool:
+    """Whether the key is the application's; says which, and stops the run
+    when it is not."""
     say = outcome.lines.append
-    say(f"WorkOS {desired.environment}, application {desired.client_id}")
     ours, said = await workos.key_is_the_applications(desired.client_id)
     if not ours:
         outcome.refused_key = True
@@ -276,8 +322,53 @@ async def reconcile(desired: Desired, workos: WorkOS, *, apply: bool) -> Outcome
             f"Make one on {tab(desired, 'API keys')} and export it; the environment's "
             "API Keys page is not where it lives"
         )
-        return outcome
+        return False
     say(f"key: application {desired.client_id}'s")
+    return True
+
+
+async def reconcile_operators(desired: DesiredOperators, workos: WorkOS) -> Outcome:
+    """An operators' environment: the key, the three Authentication checks,
+    the two session bounds, and the webhook endpoint. Nothing is written, so
+    a dry run and `--apply` are the same run."""
+    outcome = Outcome(lines=[])
+    say = outcome.lines.append
+    say(f"WorkOS {desired.environment}, the operators' application {desired.client_id}")
+    if not await proven(desired, workos, outcome):
+        return outcome
+    for field, value in OPERATORS_AUTHENTICATION:
+        say(
+            f"{field}: {value} (check it on the environment's Authentication page; "
+            "no API reads or writes it)"
+        )
+    hours = int(OPERATOR_TOKEN_LIFETIME.total_seconds() // 3600)
+    say(
+        f"maximum session length: {hours} hour, an operator token's lifetime (check it on "
+        f"{tab(desired, 'Sessions')}; no API reads or writes it)"
+    )
+    say(
+        f"inactivity timeout: {hours} hour, no longer than the maximum session length "
+        "(check it on the same tab)"
+    )
+    await check_webhooks(
+        desired.webhooks,
+        workos,
+        outcome,
+        events="the session and user events",
+        secret="workos_operators_webhook_secret",
+    )
+    say(summary(outcome))
+    return outcome
+
+
+async def reconcile(desired: Desired | DesiredOperators, workos: WorkOS, *, apply: bool) -> Outcome:
+    if isinstance(desired, DesiredOperators):
+        return await reconcile_operators(desired, workos)
+    outcome = Outcome(lines=[])
+    say = outcome.lines.append
+    say(f"WorkOS {desired.environment}, application {desired.client_id}")
+    if not await proven(desired, workos, outcome):
+        return outcome
     listed = await workos.redirects()
     say(f"the application's list: {len(listed)} redirect URI(s){listing(listed)}")
     known = {item.uri for item in listed}
@@ -331,32 +422,44 @@ async def reconcile(desired: Desired, workos: WorkOS, *, apply: bool) -> Outcome
         f"inactivity timeout: {AUTH_SESSION_IDLE_LIFETIME.days} days, a Acme session's idle "
         "lifetime (check it on the same tab)"
     )
-    if not desired.webhooks:
-        say("webhooks: none")
-    else:
-        endpoints = await workos.webhook_endpoints()
-        for url in desired.webhooks:
-            if endpoints is None:
-                outcome.missing += 1
-                say(
-                    f"webhook {url}: the key cannot read the webhook endpoints (dashboard): {WEBHOOKS}"
-                )
-            elif endpoints.get(url) == "enabled":
-                say(f"webhook {url}: present")
-            elif url in endpoints:
-                outcome.missing += 1
-                say(
-                    f"webhook {url}: {endpoints[url] or 'not enabled'}; enable it (dashboard): {WEBHOOKS}"
-                )
-            else:
-                outcome.missing += 1
-                say(
-                    f"webhook {url}: missing (dashboard): create it on {WEBHOOKS}, subscribed "
-                    "to the organization events, and write its signing secret into the "
-                    "environment's workos_webhook_secret"
-                )
+    await check_webhooks(
+        desired.webhooks,
+        workos,
+        outcome,
+        events="the organization events",
+        secret="workos_webhook_secret",
+    )
     say(summary(outcome))
     return outcome
+
+
+async def check_webhooks(
+    webhooks: tuple[str, ...], workos: WorkOS, outcome: Outcome, *, events: str, secret: str
+) -> None:
+    """Each endpoint the desired state names, present when the environment
+    lists it enabled; any other is a dashboard step that fails the run."""
+    say = outcome.lines.append
+    if not webhooks:
+        say("webhooks: none")
+        return
+    endpoints = await workos.webhook_endpoints()
+    for url in webhooks:
+        if endpoints is None:
+            outcome.missing += 1
+            say(f"webhook {url}: the key cannot read the webhook endpoints (dashboard): {WEBHOOKS}")
+        elif endpoints.get(url) == "enabled":
+            say(f"webhook {url}: present")
+        elif url in endpoints:
+            outcome.missing += 1
+            say(
+                f"webhook {url}: {endpoints[url] or 'not enabled'}; enable it (dashboard): {WEBHOOKS}"
+            )
+        else:
+            outcome.missing += 1
+            say(
+                f"webhook {url}: missing (dashboard): create it on {WEBHOOKS}, subscribed "
+                f"to {events}, and write its signing secret into the environment's {secret}"
+            )
 
 
 def listing(listed: list[Listed]) -> str:
@@ -365,7 +468,7 @@ def listing(listed: list[Listed]) -> str:
     return ": " + ", ".join(f"{i.uri}{' (default)' if i.default else ''}" for i in listed)
 
 
-def tab(desired: Desired, name: str) -> str:
+def tab(desired: Desired | DesiredOperators, name: str) -> str:
     return f"Applications, application {desired.client_id}, its {name} tab"
 
 

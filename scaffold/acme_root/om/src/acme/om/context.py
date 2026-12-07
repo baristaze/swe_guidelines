@@ -84,15 +84,11 @@ class OperatorRole(StrEnum):
 
 
 class OperatorPermission(StrEnum):
+    """What an operator token carries onto the plane: every read and every
+    write there is a token's, so each can be ended by itself."""
+
     READ = "read"
     WRITE = "write"
-    ENROL = "enrol"
-    """What an allowlisted identity holds before its second factor is
-    enrolled: the two enrolment calls and nothing else."""
-    MINT = "mint"
-    """What a sign-in that verified a second factor holds: the mint of one
-    operator token, which ends the sign-in, and nothing else. Every read and
-    every write on the plane is a token's, so each can be ended by itself."""
 
 
 class CredentialKind(StrEnum):
@@ -167,17 +163,14 @@ class IdentityContext(RequestContext):
     email: str
     credential_kind: CredentialKind
     credential_id: UUID
-    # What the credential behind the stage records, for the operator gate: a
-    # sign-in that verified a TOTP code, and the one permission an operator
-    # token carries. Both are read off the stored credential by the
-    # transition, never taken from the request.
-    second_factor: bool = False
+    # What the credential behind the stage records, for the operator gate:
+    # the one permission an operator token carries, read off the stored
+    # credential by the transition, never taken from the request.
     operator_role: OperatorRole | None = None
     # What the identity behind the credential records, read with it in the
-    # same statement: its allowlist entry and whether a second factor is
-    # enrolled. The operator gate decides on these, so it reads nothing.
+    # same statement: its allowlist entry. The operator gate decides on it,
+    # so it reads nothing.
     operator_entry: OperatorRole | None = None
-    second_factor_enrolled: bool = False
 
 
 class TenantContext(RequestContext):

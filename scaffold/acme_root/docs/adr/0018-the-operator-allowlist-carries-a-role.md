@@ -29,18 +29,18 @@ same approval as its apply. No person's cloud profile and no route of
 the plane writes an entry. Locally, `make seed` grants the two local
 operators the same way.
 
-**An operator signs in as the person they are.** The sign-in is
-anyone's: `POST /v1/auth/sign-in` and the callback, or the device flow.
-The plane admits it only after a second factor. An operator enrols a
-TOTP secret with `POST /v1/admin/me/totp` and `/confirm`, and until
-then the plane admits the enrolment and nothing else. A sign-in that
-verified a code mints one operator token and does nothing else
-([ADR 0068](0068-an-operator-credential-ends-by-itself.md)).
+**An operator signs in as the person they are**, through the
+operators' own identity-provider project, which asks its second factor
+at every sign-in. The poll of that project's device sign-in answers the
+operator token, and the plane admits that token alone
+([ADR 0109](0109-operators-sign-in-through-their-own-identity-project.md)).
+The grant job creates the person's user there and links it to the
+identity in the commit that writes the entry.
 
 **An agent holds an operator token.** A token is a `auth_sessions` row of
 kind `operator_token` under the system scope: one permission, an hour
 at most, stored as its digest, capped by the entry on every request. A
-person mints one from a sign-in with a code. The grant job mints the
+person's comes from their sign-in at the operators' project. The grant job mints the
 provisioner's and the smoke identity's into the secret store. The env
 file under `~/.config/acme/ops/` holds `ACME_OPERATOR_TOKEN` (read),
 never a password. The provisioner's `ACME_PROVISIONER_TOKEN` (write)

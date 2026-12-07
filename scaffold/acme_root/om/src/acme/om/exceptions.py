@@ -1,8 +1,6 @@
 """Every exception raised inside the system is rooted here. The root
 carries the status and the stable code a boundary needs to present it."""
 
-from datetime import timedelta
-
 
 class OmException(Exception):
     """Root of every exception raised inside the system."""
@@ -117,18 +115,6 @@ class CredentialExpired(TenancyException, NotAuthenticated):
     """The credential was valid once and is not any more."""
 
 
-class SignInDelayed(TenancyException):
-    """A run of failed second-factor codes for this identity: the next attempt
-    is not checked before `retry_after` has passed."""
-
-    http_status = 429
-    code = "sign_in_delayed"
-
-    def __init__(self, retry_after: timedelta) -> None:
-        super().__init__("too many failed sign-ins; try again later")
-        self.retry_after = retry_after
-
-
 class NotAnOperator(TenancyException, NotAuthorized):
     """The identity is not on the operator allowlist."""
 
@@ -160,28 +146,6 @@ class OperatorRoleHeld(TenancyException, NotAuthorized):
     operator by a click."""
 
     code = "operator_role_held"
-
-
-class SecondFactorRequired(TenancyException, NotAuthenticated):
-    """An operator with an enrolled second factor presented a sign-in that
-    verified no code. The operator plane never admits a sign-in alone."""
-
-    code = "second_factor_required"
-
-
-class SecondFactorNotEnrolled(TenancyException, NotAuthorized):
-    """An operator whose second factor is not enrolled yet reached a route
-    other than the two that enrol it."""
-
-    code = "second_factor_not_enrolled"
-
-
-class OperatorTokenRequired(TenancyException, NotAuthorized):
-    """An operator's sign-in, with its second factor, reached a route other
-    than the mint. The sign-in mints one operator token, and the plane reads
-    and writes with that token only (ADR 0068)."""
-
-    code = "operator_token_required"
 
 
 class WorkException(OmException): ...

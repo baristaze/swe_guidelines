@@ -66,14 +66,20 @@ portal.
    through the portal, and takes the portal's design kit as a workspace
    dependency; it copies neither. It holds no socket, no tenant context,
    no membership picker, and no org chip. Its sign-in is the device
-   sign-in of the operators' identity-provider project: it shows the
-   code and the link the start answers, and polls until the person
-   confirms them there. The confirmed poll answers the operator token,
-   the console's bearer, at the permission the start asked for and
-   never wider than the person's allowlist entry. The console starts
-   the sign-in for `read`, which is enough to investigate. It asks for
-   `write` only when the person picks a step that writes, in a sign-in
-   of its own, and holds that token for that step alone.
+   sign-in of the operators' identity-provider project:
+   `POST /v1/auth/operator/device` starts it, the console shows the
+   code and the link the start answers, and it polls
+   `POST /v1/auth/operator/device/token` with the device code and the
+   one `permission` it asks for until the person confirms them there.
+   The confirmed poll answers the operator token, the console's bearer,
+   at the permission the poll asked for and never wider than the
+   person's allowlist entry. The console's sign-in polls for `read`,
+   which is enough to investigate. It asks for `write` only when the
+   person picks a step that writes, in a sign-in of its own whose poll
+   asks for `write`. It keeps that token in memory alone, never in
+   session storage, uses it for that one step, and signs it out with
+   `POST /v1/auth/logout` once the step answers, as
+   `acme-ops work requeue` does.
    The console never takes a sign-in or an auth session of the
    customers' project. When the gate refuses the token, past its hour
    or ended by the project's events, the console signs in again.

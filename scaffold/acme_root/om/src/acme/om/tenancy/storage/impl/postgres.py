@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from acme.om.base import EMPTY_UUID, Identifiable, new_id
+from acme.om.base import EMPTY_UUID, Identifiable
 from acme.om.context import CredentialKind, Role
 from acme.om.exceptions import Conflict, NotFound, UniqueKeyTaken
 from acme.om.idempotency.storage.tables.idempotency_records import IdempotencyRecords
@@ -23,7 +23,7 @@ from acme.om.storage.impl.pg_base import (
     violated_constraint,
 )
 from acme.om.storage.utils.translation import apply_row, to_model, to_row, to_values
-from acme.om.tenancy.rules import email_digest, fold_email
+from acme.om.tenancy.rules import fold_email
 from acme.om.tenancy.storage import TenancyStorageInterface
 from acme.om.tenancy.storage.tables.api_keys import ApiKeys
 from acme.om.tenancy.storage.tables.auth_sessions import AuthSessions
@@ -31,7 +31,6 @@ from acme.om.tenancy.storage.tables.identities import Identities
 from acme.om.tenancy.storage.tables.invitations import Invitations
 from acme.om.tenancy.storage.tables.memberships import Memberships
 from acme.om.tenancy.storage.tables.orgs import Orgs
-from acme.om.tenancy.storage.tables.sign_in_delays import SignInDelays
 from acme.om.tenancy.storage.tables.socket_tickets import SocketTickets
 from acme.om.tenancy.storage.tables.system_sizes import SystemSizes
 from acme.om.tenancy.storage.tables.users import Users
@@ -42,7 +41,6 @@ from acme.om.tenancy.types.invitation import Invitation, InvitationState
 from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.org import Org
-from acme.om.tenancy.types.sign_in_delay import SignInDelay
 from acme.om.tenancy.types.size import SystemSize
 from acme.om.tenancy.types.socket_ticket import SocketTicket
 from acme.om.tenancy.types.user import User
@@ -66,6 +64,47 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
         async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
             row = (await session.execute(stmt)).scalar_one_or_none()
             return None if row is None else to_model(row, Identity)
+
+    async def read_identity_by_operator_subject(self, issuer: str, subject: str) -> Identity | None:
+        stmt = select(Identities).where(
+            Identities.operator_issuer == issuer, Identities.operator_subject == subject
+        )
+        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
+            row = (await session.execute(stmt)).scalar_one_or_none()
+            return None if row is None else to_model(row, Identity)
+
+    async def end_operator_tokens(
+        self,
+        at: datetime,
+        *,
+        identity_id: UUID | None = None,
+        provider_session_id: str | None = None,
+    ) -> int:
+        if (identity_id is None) == (provider_session_id is None):
+            raise ValueError("an identity or a provider session, and not both")
+        whose = (
+            AuthSessions.identity_id == identity_id
+            if identity_id is not None
+            else AuthSessions.provider_session_id == provider_session_id
+        )
+        # The system scope's live rows by expiry, which a token's hour bounds,
+        # as the list of an operator's tokens reads them.
+        stmt = (
+            update(AuthSessions)
+            .where(
+                AuthSessions.org_id == EMPTY_UUID,
+                AuthSessions.expires_at > at,
+                AuthSessions.credential_kind == CredentialKind.OPERATOR_TOKEN.value,
+                AuthSessions.revoked_at.is_(None),
+                whose,
+            )
+            .values(revoked_at=at, updated_at=at, updated_by=EMPTY_UUID)
+            .returning(AuthSessions.id)
+        )
+        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
+            count = len((await session.execute(stmt)).all())
+            await session.commit()
+            return count
 
     async def write_identity(
         self, identity: Identity, outbox_rows: tuple[OutboxRow, ...] = ()
@@ -94,8 +133,8 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
     async def disable_operator(
         self, identity: Identity, outbox_rows: tuple[OutboxRow, ...], at: datetime
     ) -> int:
-        # The entry, its audit, and the end of the operator's live credentials
-        # in one commit under the system scope, where every one of them is.
+        # The entry, its audit, and the end of the operator's live tokens in
+        # one commit under the system scope, where every one of them is.
         ended = (
             update(AuthSessions)
             .where(
@@ -103,10 +142,7 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
                 AuthSessions.identity_id == identity.id,
                 AuthSessions.revoked_at.is_(None),
                 AuthSessions.expires_at > at,
-                or_(
-                    AuthSessions.credential_kind == CredentialKind.OPERATOR_TOKEN.value,
-                    AuthSessions.second_factor_at.is_not(None),
-                ),
+                AuthSessions.credential_kind == CredentialKind.OPERATOR_TOKEN.value,
             )
             .values(revoked_at=at, updated_at=at, updated_by=EMPTY_UUID)
             .returning(AuthSessions.id)
@@ -130,16 +166,6 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
         await session.commit()
         return matched
 
-    async def write_totp_secret(self, identity_id: UUID, sealed: str, at: datetime) -> bool:
-        stmt = (
-            update(Identities)
-            .where(Identities.id == identity_id, Identities.totp_confirmed_at.is_(None))
-            .values(totp_secret=sealed, totp_last_step=None, updated_at=at)
-            .returning(Identities.id)
-        )
-        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
-            return await self._matched(session, stmt)
-
     async def write_time_zone(self, identity_id: UUID, time_zone: str, at: datetime) -> bool:
         stmt = (
             update(Identities)
@@ -149,68 +175,6 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
         )
         async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
             return await self._matched(session, stmt)
-
-    async def confirm_totp(self, identity_id: UUID, step: int, at: datetime) -> bool:
-        stmt = (
-            update(Identities)
-            .where(
-                Identities.id == identity_id,
-                Identities.totp_secret.is_not(None),
-                Identities.totp_confirmed_at.is_(None),
-            )
-            .values(totp_confirmed_at=at, totp_last_step=step, updated_at=at)
-            .returning(Identities.id)
-        )
-        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
-            return await self._matched(session, stmt)
-
-    async def use_totp_step(self, identity_id: UUID, step: int) -> bool:
-        stmt = (
-            update(Identities)
-            .where(
-                Identities.id == identity_id,
-                Identities.totp_confirmed_at.is_not(None),
-                or_(Identities.totp_last_step.is_(None), Identities.totp_last_step < step),
-            )
-            .values(totp_last_step=step)
-            .returning(Identities.id)
-        )
-        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
-            return await self._matched(session, stmt)
-
-    async def read_sign_in_delay(self, email_digest: str) -> SignInDelay | None:
-        stmt = select(SignInDelays).where(SignInDelays.email_digest == email_digest)
-        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
-            row = (await session.execute(stmt)).scalar_one_or_none()
-            return None if row is None else to_model(row, SignInDelay)
-
-    async def record_failed_sign_in(self, email_digest: str, at: datetime) -> None:
-        # The count moves in the statement, so guesses made at once are each
-        # counted rather than one read and written back by all of them.
-        stmt = (
-            insert(SignInDelays)
-            .values(id=new_id(), email_digest=email_digest, failures=1, last_failed_at=at)
-            .on_conflict_do_update(
-                index_elements=[SignInDelays.email_digest],
-                set_={"failures": SignInDelays.failures + 1, "last_failed_at": at},
-            )
-        )
-        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
-            await session.execute(stmt)
-            await session.commit()
-
-    async def clear_failed_sign_ins(self, email_digest: str) -> None:
-        stmt = delete(SignInDelays).where(SignInDelays.email_digest == email_digest)
-        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
-            await session.execute(stmt)
-            await session.commit()
-
-    async def purge_sign_in_delays(self, before: datetime, limit: int) -> int:
-        stmt = delete_batch(SignInDelays, SignInDelays.last_failed_at < before, limit=limit)
-        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
-            purged = deleted(await session.execute(stmt))
-            await session.commit()
-            return purged
 
     async def read_org(self, org_id: UUID) -> Org | None:
         stmt = select(Orgs).where(Orgs.org_id == org_id, Orgs.id == org_id)
@@ -603,9 +567,6 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
                         ),
                     )
                 )
-            )
-            await session.execute(
-                delete(SignInDelays).where(SignInDelays.email_digest == email_digest(email))
             )
             for outbox_row in (*outbox_rows, *revoked):
                 session.add(to_row(outbox_row, OutboxRows, org_id=outbox_row.org_id))

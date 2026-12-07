@@ -26,12 +26,6 @@ output "database_master_url_secret_arn" {
   depends_on  = [aws_secretsmanager_secret_version.database_master_url]
 }
 
-output "totp_encryption_key_secret_arn" {
-  description = "Injected into the API as ACME_TOTP_ENCRYPTION_KEY."
-  value       = aws_secretsmanager_secret.totp_encryption_key.arn
-  depends_on  = [aws_secretsmanager_secret_version.totp_encryption_key]
-}
-
 output "edge_secret_arn" {
   description = "Injected into the API as ACME_EDGE_SECRET."
   value       = aws_secretsmanager_secret.edge_secret.arn
@@ -86,4 +80,16 @@ output "operator_token_secret_names" {
 output "operator_tokens_policy_arn" {
   description = "PutSecretValue on the two token secrets and nothing else; the grant task's role alone carries it."
   value       = aws_iam_policy.operator_tokens.arn
+}
+
+output "workos_operators_api_key_secret_arn" {
+  description = "The operators' WorkOS application's API key, injected into the grant task alone as ACME_WORKOS_OPERATORS_API_KEY; \"off\" until set, which refuses every person's grant."
+  value       = aws_secretsmanager_secret.workos_operators_api_key.arn
+  depends_on  = [aws_secretsmanager_secret_version.workos_operators_api_key]
+}
+
+output "workos_operators_webhook_secret_arn" {
+  description = "The secret the operators' WorkOS environment signs its deliveries with, injected into the API alone as ACME_WORKOS_OPERATORS_WEBHOOK_SECRET; \"off\" until set, which refuses every delivery."
+  value       = aws_secretsmanager_secret.workos_operators_webhook_secret.arn
+  depends_on  = [aws_secretsmanager_secret_version.workos_operators_webhook_secret]
 }

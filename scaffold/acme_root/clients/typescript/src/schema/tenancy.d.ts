@@ -40,14 +40,7 @@ export interface paths {
          */
         get: operations["list_tokens"];
         put?: never;
-        /**
-         * Mint Token
-         * @description An operator token: one permission, never wider than the caller's
-         *     entry, an hour at most. Minted only from a sign-in that verified a second
-         *     factor, which it ends, so a token never mints a token and a sign-in
-         *     mints one.
-         */
-        post: operations["mint_token"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -71,50 +64,6 @@ export interface paths {
          *     operator's token is `404`: ending it is the grant job's disable.
          */
         delete: operations["revoke_token"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/me/totp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Enrol Totp
-         * @description Mints the operator's TOTP secret and answers it once, as the
-         *     `otpauth://` URI an authenticator app reads. It creates no row, and a
-         *     retry is safe: minting again replaces a secret that was never confirmed,
-         *     so it takes no Idempotency-Key. Refused once one is confirmed.
-         */
-        post: operations["enrol_totp"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/me/totp/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm Totp
-         * @description The first code confirms the secret. From then on the plane admits
-         *     this identity only on a sign-in that verified a code.
-         */
-        post: operations["confirm_totp"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -316,7 +265,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/second-factor": {
+    "/v1/auth/operator/device": {
         parameters: {
             query?: never;
             header?: never;
@@ -325,8 +274,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verify Second Factor */
-        post: operations["verify_second_factor"];
+        /** Start Operator Sign In */
+        post: operations["start_operator_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/operator/device/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Operator Sign In
+         * @description The operator token, one permission and an hour at most, once the
+         *     person confirmed the sign-in; `403 not_an_operator` when the user the
+         *     operators' project answered is linked to no allowlisted identity, and
+         *     `403 not_authorized` for a permission wider than the entry.
+         */
+        post: operations["finish_operator_sign_in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -666,6 +638,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/webhooks/identity/operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Operator Identity Delivery
+         * @description The operators' project's events, checked with its own secret, so a
+         *     delivery the customers' project signed is refused here. A revoked
+         *     session ends the operator token it minted; a deleted user every token
+         *     of the identity linked to it.
+         */
+        post: operations["operator_identity_delivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -769,14 +764,6 @@ export interface components {
             id: string;
             /** Revoked At */
             revoked_at: string | null;
-        };
-        /**
-         * ConfirmTotpRequest
-         * @description The first code from the authenticator, which confirms the secret.
-         */
-        ConfirmTotpRequest: {
-            /** Totp Code */
-            totp_code: string;
         };
         /**
          * CreateOrgRequest
@@ -1010,9 +997,10 @@ export interface components {
         /**
          * IssuedOperatorTokenView
          * @description The token in the clear, on this answer only; `id` names it afterwards,
-         *     in the list and the revoke, and is no secret. The mint ends the sign-in
-         *     it was given, so a client that lost this answer signs in again for
-         *     another token and revokes the lost one by its id from the list.
+         *     in the list and the revoke, and is no secret. It lives an hour at most.
+         *     The poll that answered it used the device code up, so a client that lost
+         *     this answer signs in again for another token and revokes the lost one by
+         *     its id from the list.
          */
         IssuedOperatorTokenView: {
             /**
@@ -1028,15 +1016,6 @@ export interface components {
             permission: components["schemas"]["OperatorRole"];
             /** Token */
             token: string | null;
-        };
-        /**
-         * IssuedTotpSecretView
-         * @description A freshly minted TOTP secret, once, as the `otpauth://` URI an
-         *     authenticator app reads. A replay carries none.
-         */
-        IssuedTotpSecretView: {
-            /** Otpauth Uri */
-            otpauth_uri: string | null;
         };
         /**
          * LogoutRequest
@@ -1105,13 +1084,19 @@ export interface components {
             user_id: string;
         };
         /**
-         * MintOperatorTokenRequest
-         * @description One permission, never wider than the caller's entry (`write` implies
-         *     `read`), and a lifetime of at most an hour, an hour when absent.
+         * OperatorDeviceTokenRequest
+         * @description The device code the operators' sign-in started with, and the one
+         *     permission the token is to carry, never wider than the caller's entry
+         *     (`write` implies `read`). The answer is the operator token once the
+         *     person confirmed the sign-in at the operators' identity-provider
+         *     project, which asks its second factor there; before that, 400
+         *     `sign_in_pending` (or `sign_in_slow_down`: ask less often), and 401
+         *     `sign_in_refused` when they declined, it expired, or the code is not
+         *     the operators' project's.
          */
-        MintOperatorTokenRequest: {
-            /** Expires In */
-            expires_in?: number | null;
+        OperatorDeviceTokenRequest: {
+            /** Device Code */
+            device_code: string;
             permission: components["schemas"]["OperatorRole"];
         };
         /**
@@ -1223,17 +1208,6 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
-        };
-        /**
-         * SecondFactorRequest
-         * @description The code from an authenticator, presented with a sign-in credential.
-         *     The answer is a new sign-in that records the verified code, which the
-         *     operator plane asks of an enrolled operator. A code used once is
-         *     refused.
-         */
-        SecondFactorRequest: {
-            /** Totp Code */
-            totp_code: string;
         };
         /**
          * SignInCallbackRequest
@@ -1366,24 +1340,6 @@ export interface components {
             tenants: number;
             /** Users */
             users: number;
-        };
-        /**
-         * TotpConfirmedView
-         * @description The second factor is enrolled: from now on the operator plane admits
-         *     this identity only on a sign-in that verified a code, so the next
-         *     request signs in again with one.
-         */
-        TotpConfirmedView: {
-            /**
-             * Confirmed At
-             * Format: date-time
-             */
-            confirmed_at: string;
-            /**
-             * Identity Id
-             * Format: uuid
-             */
-            identity_id: string;
         };
         /**
          * UpdateIdentityRequest
@@ -1615,43 +1571,6 @@ export interface operations {
             };
         };
     };
-    mint_token: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "x-app"?: string | null;
-                "x-app-version"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MintOperatorTokenRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IssuedOperatorTokenView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     revoke_token: {
         parameters: {
             query?: never;
@@ -1674,76 +1593,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OperatorTokenView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    enrol_totp: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "x-app"?: string | null;
-                "x-app-version"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IssuedTotpSecretView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    confirm_totp: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "x-app"?: string | null;
-                "x-app-version"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConfirmTotpRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TotpConfirmedView"];
                 };
             };
             /** @description Validation Error */
@@ -2298,11 +2147,42 @@ export interface operations {
             };
         };
     };
-    verify_second_factor: {
+    start_operator_sign_in: {
         parameters: {
             query?: never;
             header?: {
-                authorization?: string | null;
+                "x-app"?: string | null;
+                "x-app-version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceSignInView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_operator_sign_in: {
+        parameters: {
+            query?: never;
+            header?: {
                 "x-app"?: string | null;
                 "x-app-version"?: string | null;
             };
@@ -2311,7 +2191,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SecondFactorRequest"];
+                "application/json": components["schemas"]["OperatorDeviceTokenRequest"];
             };
         };
         responses: {
@@ -2321,7 +2201,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IssuedLoginView"];
+                    "application/json": components["schemas"]["IssuedOperatorTokenView"];
                 };
             };
             /** @description Validation Error */
@@ -3204,6 +3084,39 @@ export interface operations {
         };
     };
     identity_delivery: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-app"?: string | null;
+                "x-app-version"?: string | null;
+                "WorkOS-Signature"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryReceivedView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operator_identity_delivery: {
         parameters: {
             query?: never;
             header?: {

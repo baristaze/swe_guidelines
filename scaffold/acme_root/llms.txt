@@ -48,7 +48,7 @@ served to it. Exposure is by listing, never by folder.
 - [Runbooks](docs/runbooks/README.md): one file per operational procedure
 - [Deploy runbook](docs/runbooks/deploy.md): creating an environment, cutting a release, approving a plan, rolling back
 - [Operate runbook](docs/runbooks/operate.md): reading an environment under the investigate profile
-- [Operator runbook](docs/runbooks/operator.md): the grant, the second factor, and the operator token
+- [Operator runbook](docs/runbooks/operator.md): the grant, the sign-in through the operators' own project, and the operator token
 - [Scale runbook](docs/runbooks/scale.md): the one variable that turns autoscaling on
 - [Restore runbook](docs/runbooks/restore.md): what is backed up, and a restore to a new instance
 - [Support runbook](docs/runbooks/support.md): how a support investigation runs

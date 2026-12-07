@@ -21,9 +21,8 @@ plane. This is one of the kinds of thing
 - **Sign-in** and **auth session**: a sign-in proves the person and lists
   their orgs; it is exchanged once for an auth session in one org. An auth session
   lasts 30 days, or 14 idle.
-- **API key**, **socket ticket**, **second factor** (an operator's
-  TOTP), and **operator token**: each stored as a digest or sealed,
-  never in the clear.
+- **API key**, **socket ticket**, and **operator token**: each stored
+  as a digest, never in the clear.
 - **System size**: the count of orgs, users, and the day's change events the
   sweep keeps for the operator plane.
 
@@ -45,9 +44,11 @@ plane. This is one of the kinds of thing
 - **Delete.** An owner deletes a team org, and a person deletes their
   account. Each closes at once for everyone it touches; the provider's
   side goes through the work queue.
-- **Operate.** The grant job puts an identity on the allowlist. An
-  operator enrols a second factor, mints tokens, and reads or writes
-  across orgs.
+- **Operate.** The grant job puts an identity on the allowlist and links
+  it to its user in the operators' identity-provider project. An operator
+  signs in through that project's device sign-in, which answers a token,
+  and reads or writes across orgs with it. The project's events end the
+  tokens its revoked sessions and deleted users minted.
 - **Sweep.** Removed members, ended credentials, and closed
   invitations are purged after their retention.
 
@@ -63,9 +64,13 @@ plane. This is one of the kinds of thing
   ([ADR 0072](../../../../../docs/adr/0072-an-address-is-one-address-in-any-case.md)).
 - **A personal org stays its person's.** Its person is never removed
   from it, never changes role in it, and it goes only with the account.
-- **The operator plane reads and writes with a token.** A sign-in with
-  a verified TOTP code mints one token and does nothing else
+- **The operator plane reads and writes with a token.** It admits an
+  operator token alone
   ([ADR 0068](../../../../../docs/adr/0068-an-operator-credential-ends-by-itself.md)).
+- **Operators sign in apart.** The operators' project holds operators
+  alone and asks its second factor at every sign-in; it finds an
+  operator by its issuer and subject, never by an address
+  ([ADR 0109](../../../../../docs/adr/0109-operators-sign-in-through-their-own-identity-project.md)).
 - **Another org's things do not exist.** A user, a membership, or a key
   of another org is answered as one that never existed.
 - **Change events carry ids.** A change about a person names ids, never an

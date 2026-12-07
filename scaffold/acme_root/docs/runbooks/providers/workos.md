@@ -95,15 +95,63 @@ Until the secret is set, every delivery is refused with `503`, and
 WorkOS retries it. A delivery whose signature does not check out is
 refused with `400 webhook_signature_invalid`.
 
+## The operators' environment
+
+Operators sign in apart, through "Acme Operators", an application in a
+WorkOS environment of its own whose users are operators alone
+([ADR 0109](../../adr/0109-operators-sign-in-through-their-own-identity-project.md)).
+No setting of the customers' environment reaches operator access.
+
+| Acme environment | WorkOS environment | Client id |
+|------------------|--------------------|-----------|
+| `local`, `staging` | operators-staging | `client_OPERATORS_STAGING_PLACEHOLDER` |
+| `production` | operators-production | `client_OPERATORS_PRODUCTION_PLACEHOLDER` |
+
+The client id is `workos_operators_client_id` in each Terraform root and
+`ACME_WORKOS_OPERATORS_CLIENT_ID` locally. Operators sign in by the
+device sign-in alone, so the application holds no redirect.
+
+1. **Make the environment and the application**, then a key on the
+   application's API keys tab. The grant job alone holds it: it creates
+   each operator's user there.
+2. **Set its Authentication page by hand**, which no API reads or
+   writes: multi-factor authentication required; the email code the one
+   method, with passwords, single sign-on, and every OAuth provider off,
+   since a sign-in through single sign-on skips the environment's
+   multi-factor requirement; and sign-up off.
+3. **Set its Sessions tab by hand**: maximum session length 1 hour, the
+   life of an operator token, and inactivity timeout 1 hour. A device
+   sign-in inside a live session there skips the second factor, so no
+   session outlives a token.
+4. **Add its webhook endpoint** at
+   `https://<api host>/webhooks/identity/operators`, subscribed to the
+   session and user events. Its signing secret is
+   `ACME_WORKOS_OPERATORS_WEBHOOK_SECRET`. A revoked session ends the
+   operator token it answered, and a deleted user every token of the
+   operator.
+5. **Run the bootstrap.** It proves the key, checks the endpoint, and
+   prints the three settings and the two session bounds as checks:
+
+   ```bash
+   read -rs WORKOS_OPERATORS_API_KEY && export WORKOS_OPERATORS_API_KEY
+   uv run acme-ops workos-bootstrap --environment operators-staging
+   unset WORKOS_OPERATORS_API_KEY
+   ```
+
+   Production reads `WORKOS_OPERATORS_PRODUCTION_API_KEY` with
+   `--environment operators-production`.
+
 ## The secrets of a deployed environment
 
-The first deploy makes two secrets in the environment's account, each
+The first deploy makes four secrets in the environment's account, each
 holding `off`, which the API reads as not set:
 
 | Secret | Setting | Read by |
 |--------|---------|---------|
 | `acme/<env>/workos_api_key` | `ACME_WORKOS_API_KEY` | the API and the worker |
 | `acme/<env>/workos_webhook_secret` | `ACME_WORKOS_WEBHOOK_SECRET` | the API |
+| `acme/<env>/workos_operators_api_key` | `ACME_WORKOS_OPERATORS_API_KEY` | the grant task |
+| `acme/<env>/workos_operators_webhook_secret` | `ACME_WORKOS_OPERATORS_WEBHOOK_SECRET` | the API |
 
 Write each value under your own sign-in, then roll the services so their
 tasks start with it:
@@ -115,6 +163,7 @@ read -rs VALUE
 aws secretsmanager put-secret-value --profile acme-staging --region us-west-2 \
   --secret-id acme/staging/workos_api_key --secret-string "$VALUE"   # or workos_webhook_secret
 unset VALUE
+# The grant task reads its key at its next run; the services roll.
 for service in api maintenance; do
   aws ecs update-service --profile acme-staging --region us-west-2 \
     --cluster acme-staging --service "$service" --force-new-deployment
@@ -139,8 +188,9 @@ make up
 ```
 
 A local person signs in as anyone does, with the same methods, and an
-admin reaches the operator plane through the device flow and the second
-factor. The seeded people are plus-addresses of your own `SEED_EMAIL`,
+admin reaches the operator plane through the operators-staging
+environment, with `ACME_WORKOS_OPERATORS_CLIENT_ID` and, for `make seed`'s
+grant, `ACME_WORKOS_OPERATORS_API_KEY`. The seeded people are plus-addresses of your own `SEED_EMAIL`,
 so each code arrives in your mailbox (`make urls` lists them). Without a
 key the stack still runs and nobody signs in: a sign-in through WorkOS
 answers `503`. No route signs anyone in by address. The machines that
@@ -175,6 +225,9 @@ alone.
 | No `identity.event.received` in an org's stream | The event names no Acme org, or the worker is down | `/acme/<env>/maintenance`, and the queue's dead-letter twin |
 | A deleted account's or org's work parks | The worker's key is `off`, or WorkOS is down | It goes on once WorkOS answers; see [operate.md](../operate.md) for a failed item |
 | An invited person lands outside Acme | The invitation came from the WorkOS dashboard | Invite from Acme's settings |
+| Every operator's sign-in answers `503` | `workos_operators_client_id` is unset | The environment's Terraform root |
+| A grant is refused as unavailable | `acme/<env>/workos_operators_api_key` is `off`, or not that application's | Write the operators' application's key |
+| An operator's sign-in answers `403` | No entry links that user: the grant came first in another environment | Grant again here |
 
 ## When an environment is torn down
 

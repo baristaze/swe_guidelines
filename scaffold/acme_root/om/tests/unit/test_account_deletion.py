@@ -12,7 +12,7 @@ import pytest
 from acme.infra.cache import CacheScope
 from acme.infra.impl.local import InfraLocalImpl
 from acme.integrations.identity.twin import TWIN_LOGOUT, IdentityProviderTwinImpl
-from acme.om.base import EMPTY_UUID, new_id, utcnow
+from acme.om.base import EMPTY_UUID, new_id
 from acme.om.change_events.storage.impl.memory import ChangeEventStorageMemoryImpl
 from acme.om.context import AppContext, AppType, OperatorRole, RequestContext, Role, TenantContext
 from acme.om.exceptions import (
@@ -33,11 +33,9 @@ from acme.om.tenancy.impl.manager import (
     TenancyOptions,
 )
 from acme.om.tenancy.impl.org import DELETED_PERSONAL_ORG_NAME
-from acme.om.tenancy.rules import email_digest
 from acme.om.tenancy.storage.impl.memory import TenancyStorageMemoryImpl
 from acme.om.work.types.work_item import WorkKind, asks_for_work, work_row_kind
 
-from contracts.second_factor import TOTP_KEY
 from contracts.signing_in import provider_login, tenancy_signing_in
 
 APP = AppContext(type=AppType.PORTAL, version="portal@test")
@@ -120,7 +118,7 @@ def manager(
         storage,
         relay,
         infra.get_cache(CacheScope.REALTIME_TICKET),
-        TenancyOptions(totp_encryption_key=TOTP_KEY, sign_out_return_uris=(SIGNED_OUT,)),
+        TenancyOptions(sign_out_return_uris=(SIGNED_OUT,)),
         twin=twin,
     )
 
@@ -215,7 +213,6 @@ async def test_the_account_goes_in_one_commit_and_asks_for_the_rest(
     personal = next(m.org for m in login.memberships if m.org.personal)
     at_home = await dev(manager, "bob@example.test", personal.id)
     key = await manager.credentials.create_api_key(at_home, "ci", Role.MEMBER)
-    await storage.record_failed_sign_in(email_digest(identity.email), utcnow())
     relay.rows.clear()
 
     deleted = await manager.org.delete_account(bob, "bob@example.test", SIGNED_OUT)
@@ -224,9 +221,8 @@ async def test_the_account_goes_in_one_commit_and_asks_for_the_rest(
     assert deleted.provider_logout_url is not None
     assert deleted.provider_logout_url.startswith(TWIN_LOGOUT)
     assert "signed-out" in deleted.provider_logout_url
-    # The person is gone: identity, sign-in delay, and every place and credential.
+    # The person is gone: identity, and every place and credential.
     assert await storage.read_identity(identity.id) is None
-    assert await storage.read_sign_in_delay(email_digest(identity.email)) is None
     assert await storage.read_user(ajax.id, bob_in_ajax.id) is None
     assert await storage.read_membership_for_user(ajax.id, bob_in_ajax.id) is None
     for ctx in (bob, at_home):

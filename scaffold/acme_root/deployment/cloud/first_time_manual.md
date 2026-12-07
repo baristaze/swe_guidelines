@@ -528,7 +528,11 @@ dashboard:
   (never the environment's), its Redirects tab, and the webhook endpoint
   `https://<api domain name>/webhooks/identity`; then
   `acme-ops workos-bootstrap`. The application's client id is
-  `workos_client_id` in the environment root's `variables.tf`.
+  `workos_client_id` in the environment root's `variables.tf`. Beside
+  them, the operators' own environments (`operators-staging`,
+  `operators-production`), their Acme Operators application and its key,
+  and the endpoint `https://<api domain name>/webhooks/identity/operators`;
+  its client id is `workos_operators_client_id`.
 - The error tracker: one project for the product, whose DSN every
   environment reports into; each event carries its environment. Its
   url and the slugs of its organization and its project go in
@@ -544,9 +548,11 @@ dashboard:
 What they share is the order, because the secret that holds each value
 is made by the deploy:
 
-1. The environment's first deploy makes the four secrets, each holding
+1. The environment's first deploy makes the six secrets, each holding
    `off`: `acme/<env>/workos_api_key`, `acme/<env>/workos_webhook_secret`,
-   `acme/<env>/sentry_dsn`, and `acme/<env>/launchdarkly_sdk_key`. With
+   `acme/<env>/workos_operators_api_key`,
+   `acme/<env>/workos_operators_webhook_secret`, `acme/<env>/sentry_dsn`,
+   and `acme/<env>/launchdarkly_sdk_key`. With
    `off` the environment runs, and says in its logs what is off.
 2. A person writes each value under their own sign-in, `acme-staging`
    for staging (in production `acme-prod-power`, when authorized),
@@ -557,11 +563,15 @@ is made by the deploy:
    start.
 
 Do WorkOS before [The first operator](#the-first-operator): the first operator signs up through it,
-and without its key every sign-in answers `503`.
+and without its key every sign-in answers `503`. Operators sign in through
+an application of their own, in a WorkOS environment of its own
+(`docs/runbooks/providers/workos.md`, The operators' environment); without
+its key every person's grant is refused, and without its client id every
+operator's sign-in answers `503`.
 
 ## The first operator
 
-A deployed environment starts with no operator: a grant marks an identity, it does not make one. After the environment's first green deploy, follow `docs/runbooks/operator.md`, which is the same walk-through for every operator: sign in, grant, enrol the second factor, check the fence, and write the token into the ops env file. `docs/runbooks/deploy.md` (Grant an operator) is the reference for the workflow itself.
+A deployed environment starts with no operator: a grant marks an identity, it does not make one. After the environment's first green deploy, follow `docs/runbooks/operator.md`, which is the same walk-through for every operator: the grant, the sign-in through the operators' WorkOS environment, and the token in the ops env file. `docs/runbooks/deploy.md` (Grant an operator) is the reference for the workflow itself.
 
 The first environment also needs, once:
 

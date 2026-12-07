@@ -26,7 +26,6 @@ from acme.om.exceptions import NotFound, UniqueKeyTaken
 from acme.om.idempotency.storage import IdempotencyStorageInterface
 from acme.om.outbox.storage import OutboxStorageInterface
 from acme.om.outbox.types.row import OutboxRow
-from acme.om.tenancy.rules import email_digest
 from acme.om.tenancy.storage import TenancyStorageInterface
 from acme.om.tenancy.types.auth_session import AuthSession
 from acme.om.tenancy.types.invitation import InvitationState
@@ -416,23 +415,20 @@ class TenancyStorageContract(TenancyStorageFixtures):
         assert rest == newest_first[2:]
         assert await storage.read_operator_tokens(new_id(), now, None, 10) == []
 
-    async def test_disabling_an_operator_ends_its_operator_credentials_in_one_commit(
+    async def test_disabling_an_operator_ends_its_operator_tokens_in_one_commit(
         self, storage: TenancyStorageInterface, outbox: OutboxStorageInterface
     ) -> None:
-        """The entry, its audit row, and the end of every live token and every
-        sign-in that verified a second factor. A plain sign-in and a tenant
-        session of the same person are theirs, not the operator's, and stay."""
+        """The entry, its audit row, and the end of every live token. A
+        sign-in and a tenant session of the same person are theirs, not the
+        operator's, and stay."""
         identity = make_identity(operator_role=OperatorRole.WRITE)
         await storage.write_identity(identity)
         now = utcnow()
         tokens = [make_operator_token(identity.id, uuid4().hex) for _ in range(2)]
-        verified = make_sign_in(identity.id, uuid4().hex).model_copy(
-            update={"second_factor_at": now}
-        )
         plain = make_sign_in(identity.id, uuid4().hex)
         expired = make_operator_token(identity.id, uuid4().hex, ttl=timedelta(seconds=-1))
         someone_elses = make_operator_token(new_id(), uuid4().hex)
-        for row in (*tokens, verified, plain, expired, someone_elses):
+        for row in (*tokens, plain, expired, someone_elses):
             await storage.write_auth_session(EMPTY_UUID, row)
         org = make_org()
         session = make_auth_session(identity.id, new_id(), uuid4().hex)
@@ -449,10 +445,10 @@ class TenancyStorageContract(TenancyStorageFixtures):
             request_id=new_id(),
             app="cli",
         )
-        assert await storage.disable_operator(disabled, (row,), now) == 3
+        assert await storage.disable_operator(disabled, (row,), now) == 2
         assert await storage.read_identity(identity.id) == disabled
         assert [r.org_id for r in await claim_all(outbox) if r.id == row.id] == [EMPTY_UUID]
-        for ended in (*tokens, verified):
+        for ended in tokens:
             found = await storage.read_auth_session_by_id(ended.id)
             assert found is not None and found[1].revoked_at == now, ended.credential_kind
             assert found[1].updated_by == EMPTY_UUID
@@ -538,16 +534,6 @@ class TenancyStorageContract(TenancyStorageFixtures):
         assert run.admitted[0] == (org.id, ticket.model_copy(update={"redeemed_at": redeemed_at}))
         assert await storage.redeem_socket_ticket(ticket.ticket_hash, utcnow()) is None
         assert await storage.redeem_socket_ticket("missing", utcnow()) is None
-
-    async def test_the_sweep_purges_a_run_that_ended_before_the_bound(
-        self, storage: TenancyStorageInterface
-    ) -> None:
-        old, recent = (email_digest(f"{uuid4().hex}@example.test") for _ in range(2))
-        await storage.record_failed_sign_in(old, utcnow() - timedelta(days=40))
-        await storage.record_failed_sign_in(recent, utcnow())
-        assert await storage.purge_sign_in_delays(utcnow() - timedelta(days=30), 1000) >= 1
-        assert await storage.read_sign_in_delay(old) is None
-        assert await storage.read_sign_in_delay(recent) is not None
 
     async def test_the_principal_read_records_a_sessions_use_in_its_own_tenant_only(
         self, storage: TenancyStorageInterface

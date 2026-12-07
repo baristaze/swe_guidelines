@@ -8,7 +8,6 @@ own, `test_tenancy_<delegate>.py`, and the fixtures they share in
 import asyncio
 from datetime import timedelta
 from typing import Any
-from urllib.parse import quote
 from uuid import UUID
 
 import pytest
@@ -16,6 +15,9 @@ import pytest
 from acme.infra.cache import CacheInterface, CacheScope
 from acme.infra.impl.local import InfraLocalImpl
 from acme.infra.topics import EntityChangedPayload, TopicPayload, Topics
+from acme.integrations.exceptions import DeliveryRefused
+from acme.integrations.identity.absent import IdentityProviderAbsentImpl
+from acme.integrations.identity.twin import IdentityProviderTwinImpl
 from acme.om.base import EMPTY_UUID, new_id, utcnow
 from acme.om.change_events.storage.impl.memory import ChangeEventStorageMemoryImpl
 from acme.om.context import (
@@ -38,7 +40,8 @@ from acme.om.exceptions import (
     NotAuthorized,
     NotFound,
     PersonalOrgFixed,
-    SecondFactorRequired,
+    SignInPending,
+    SignInRefused,
     Unavailable,
     UniqueKeyTaken,
     ValidationFailed,
@@ -47,14 +50,11 @@ from acme.om.outbox.impl.relay import OutboxRelayImpl
 from acme.om.outbox.relay import OutboxRelayInterface
 from acme.om.outbox.storage.impl.memory import OutboxStorageMemoryImpl
 from acme.om.outbox.types.row import OutboxRow
+from acme.om.root import build_tenancy
 from acme.om.tenancy import TenancyManagerInterface
 from acme.om.tenancy.impl.creates import MAX_ORGS_PER_IDENTITY, Admission, add_member_to
 from acme.om.tenancy.impl.manager import TenancyOptions
-from acme.om.tenancy.impl.operator import (
-    TOTP_ISSUER,
-    TenancyOperatorManagerImpl,
-    TenancyOperatorOptions,
-)
+from acme.om.tenancy.impl.operator import TenancyOperatorManagerImpl
 from acme.om.tenancy.rules import email_digest, hash_token
 from acme.om.tenancy.storage.impl.memory import TenancyStorageMemoryImpl
 from acme.om.tenancy.types.identity import Identity
@@ -65,15 +65,9 @@ from acme.om.tenancy.types.socket_ticket import SocketPrincipal
 from acme.om.tenancy.types.user import User
 
 from contracts.factories import make_membership, make_user
+from contracts.operator_sign_in import operator_token, signed_in_operator
 from contracts.outbox_storage import claim_all
-from contracts.second_factor import (
-    SteppingClock,
-    enrolled_operator,
-    minting_operator,
-    second_factor,
-    secret_of,
-)
-from contracts.signing_in import provider_login, tenancy_signing_in
+from contracts.signing_in import operators_twin_of, provider_login, tenancy_signing_in, twin_of
 from contracts.tenancy import (
     SpyRelay,
     add_member,
@@ -246,25 +240,16 @@ async def test_a_session_idle_past_its_idle_lifetime_has_ended(
         await manager.authenticate_login(request(), issued.token)
 
 
-async def admitted_on_login(
-    manager: TenancyManagerInterface, email: str, code: str | None = None
-) -> OperatorContext:
-    if code is None:
-        login = await provider_login(manager, email)
-    else:
-        login = await second_factor(manager, email, code)
-    return await manager.admit_operator(await manager.authenticate_login(request(), login.token))
-
-
 async def test_operator_gate_admits_only_operators_signing_in(
-    manager: TenancyManagerInterface, operator: TenancyOperatorManagerImpl, clock: SteppingClock
+    manager: TenancyManagerInterface, operator: TenancyOperatorManagerImpl
 ) -> None:
     await manager.bootstrap(request(), "Ajax", "ajax", "ann@example.test", "Ann")
     await seed_operator(manager, "root@example.test")
+    # Ann has no user in the operators' project the grant linked: no operator.
     with pytest.raises(NotAnOperator):
-        await admitted_on_login(manager, "ann@example.test")
+        await operator_token(manager, "ann@example.test")
 
-    admin, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
+    admin = await signed_in_operator(manager, "root@example.test")
     assert admin.email == "root@example.test"
     assert admin.credential_kind is CredentialKind.OPERATOR_TOKEN
     # Two team orgs, and the personal org of each of their two owners.
@@ -275,93 +260,82 @@ async def test_operator_gate_admits_only_operators_signing_in(
     rest = await operator.get_orgs(admin, first.items[-1].id, limit=3)
     assert rest.items == every.items[3:] and not rest.has_more
 
-    # A tenant session proves the identity, but the operator plane never takes
-    # a tenant's credential, even from a sign-in that verified a code.
-    login = await second_factor(manager, "root@example.test", clock.code(secret))
-    identity = await manager.authenticate_login(request(), login.token)
-    ops_org = next(m.org for m in login.memberships if m.org.slug == "root")
-    session = await manager.sign_in.exchange_login(identity, ops_org.id)
-    by_session = await manager.authenticate_login(request(), session.token)
-    with pytest.raises(InvalidCredential):
-        await manager.admit_operator(by_session)
 
-
-async def test_an_operator_enrols_a_second_factor_before_the_plane_admits_them(
-    manager: TenancyManagerInterface,
-    operator: TenancyOperatorManagerImpl,
-    storage: TenancyStorageMemoryImpl,
-    clock: SteppingClock,
-) -> None:
-    await seed_operator(manager, "root@example.test")
-    enrolling = await admitted_on_login(manager, "root@example.test")
-    # Allowlisted with no second factor: the two enrolment calls and nothing else.
-    assert enrolling.permissions == {OperatorPermission.ENROL}
-    with pytest.raises(NotAuthorized):
-        await operator.get_orgs(enrolling, None, limit=10)
-    with pytest.raises(NotAuthorized):
-        await operator.issue_operator_token(enrolling, OperatorRole.READ)
-    first = secret_of((await operator.enrol_totp(enrolling)).otpauth_uri)
-    # Minting again replaces a secret nobody confirmed.
-    issued = await operator.enrol_totp(enrolling)
-    issuer = quote(TOTP_ISSUER)
-    assert issued.otpauth_uri.startswith(f"otpauth://totp/{issuer}%3Aroot%40example.test?secret=")
-    secret = secret_of(issued.otpauth_uri)
-    assert secret != first
-    stored = await storage.read_identity(enrolling.identity_id)
-    assert stored is not None and stored.totp_secret is not None
-    assert secret.hex() not in stored.totp_secret, "sealed, never in the clear"
-    with pytest.raises(ValidationFailed):
-        await operator.confirm_totp(enrolling, clock.code(first))
-    await operator.confirm_totp(enrolling, clock.code(secret))
-    with pytest.raises(Conflict):
-        await operator.enrol_totp(enrolling)
-
-    # Enrolled: a sign-in alone is refused, a wrong code and a reused one too.
-    with pytest.raises(SecondFactorRequired):
-        await admitted_on_login(manager, "root@example.test")
-    with pytest.raises(InvalidCredential):
-        await second_factor(manager, "root@example.test", "000000")
-    code = clock.code(secret)
-    admin = await admitted_on_login(manager, "root@example.test", code)
-    # With its code, a sign-in mints one token and does nothing else.
-    assert admin.permissions == {OperatorPermission.MINT}
-    assert admin.operator_entry is OperatorRole.WRITE
-    with pytest.raises(NotAuthorized):
-        await operator.get_orgs(admin, None, limit=10)
-    with pytest.raises(InvalidCredential):
-        await second_factor(manager, "root@example.test", code)
-    # A tenant's sign-in needs no code, and one who has no factor may not send one.
-    await manager.bootstrap(request(), "Ajax", "ajax", "ann@example.test", "Ann")
-    await provider_login(manager, "ann@example.test")
-    with pytest.raises(ValidationFailed):
-        await second_factor(manager, "ann@example.test", "123456")
-
-
-async def test_a_process_without_the_totp_key_refuses_to_enrol(
+async def test_a_process_without_the_operators_project_grants_and_signs_in_no_operator(
     storage: TenancyStorageMemoryImpl, infra: InfraLocalImpl, outbox: OutboxStorageMemoryImpl
 ) -> None:
-    manager = make_manager(storage, infra, TenancyOptions(), outbox=outbox)
-    operator = TenancyOperatorManagerImpl(
+    """With no operators' project at all, the grant writes the entry with no
+    link, and the operators' sign-in is unavailable: nobody signs in on it.
+    A project that is there and cannot be reached leaves the identity as it
+    was; the grant made again once it answers links the entry."""
+    relay = OutboxRelayImpl(outbox, ChangeEventStorageMemoryImpl(), infra.get_topics())
+    manager = build_tenancy(
         storage,
-        ChangeEventStorageMemoryImpl(),
-        OutboxRelayImpl(outbox, ChangeEventStorageMemoryImpl(), infra.get_topics()),
-        TenancyOperatorOptions(),
+        relay,
+        infra.get_cache(CacheScope.REALTIME_TICKET),
+        TenancyOptions(),
+        identity_provider=IdentityProviderTwinImpl(),
+        operator_identity_provider=IdentityProviderAbsentImpl(),
     )
-    await seed_operator(manager, "root@example.test")
+    await manager.bootstrap(request(), "Root", "root", "root@example.test", "Root")
+    granted = await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    assert granted.operator_role is OperatorRole.WRITE and granted.operator_subject is None
     with pytest.raises(Unavailable):
-        await operator.enrol_totp(await admitted_on_login(manager, "root@example.test"))
+        await manager.sign_in.start_operator_sign_in(request())
+    # The system's own identities never sign in, and are granted without it.
+    await manager.grant_operator(request(), "provisioner@platform.acme.invalid", OperatorRole.WRITE)
+
+    down = IdentityProviderTwinImpl(project="operators")
+    down.unavailable_for = 1
+    reached = build_tenancy(
+        storage,
+        relay,
+        infra.get_cache(CacheScope.REALTIME_TICKET),
+        TenancyOptions(),
+        identity_provider=IdentityProviderTwinImpl(),
+        operator_identity_provider=down,
+    )
+    await reached.bootstrap(request(), "Sup", "sup", "sup@example.test", "Sup")
+    with pytest.raises(Unavailable):
+        await reached.grant_operator(request(), "sup@example.test", OperatorRole.READ)
+    identity = await storage.read_identity_by_email_digest(email_digest("sup@example.test"))
+    assert identity is not None and identity.operator_role is None
+    # The unlinked entry is linked by granting it again with the project.
+    linked = await reached.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    assert linked.operator_subject == down.user("root@example.test").id
+
+
+async def test_the_grant_links_the_operators_user_once_and_again_when_it_moved(
+    manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
+) -> None:
+    await manager.bootstrap(request(), "Root", "root", "root@example.test", "Root")
+    operators = operators_twin_of(manager)
+    operators.unavailable_for = 1
+    with pytest.raises(Unavailable):
+        await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    granted = await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    assert granted.operator_issuer == operators.issuer
+    assert granted.operator_subject == operators.user("root@example.test").id
+    assert await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE) == (
+        granted
+    ), "a rerun changes nothing"
+    # An entry written before the link, as on a database the release before
+    # granted, is linked by granting it again.
+    await storage.write_identity(
+        granted.model_copy(update={"operator_issuer": None, "operator_subject": None})
+    )
+    relinked = await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    assert relinked.operator_subject == granted.operator_subject
+    await signed_in_operator(manager, "root@example.test")
 
 
 async def test_an_operator_token_carries_one_permission_and_reaches_the_plane_only(
     manager: TenancyManagerInterface,
     operator: TenancyOperatorManagerImpl,
     storage: TenancyStorageMemoryImpl,
-    clock: SteppingClock,
 ) -> None:
     await seed_operator(manager, "root@example.test")
-    _, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
-    admin = await minting_operator(manager, clock, "root@example.test", secret)
-    issued = await operator.issue_operator_token(admin, OperatorRole.READ)
+    issued, _ = await operator_token(manager, "root@example.test", OperatorRole.READ)
     assert issued.token.startswith("opr_")
     assert timedelta(minutes=59) < issued.expires_at - utcnow() <= timedelta(hours=1)
     found = await storage.read_auth_session_by_digest(hash_token(issued.token))
@@ -374,26 +348,23 @@ async def test_an_operator_token_carries_one_permission_and_reaches_the_plane_on
     await operator.get_orgs(reader, None, limit=10)
     with pytest.raises(NotAuthorized):
         await operator.delete_org(reader, new_id())
-    # A token never mints a token, and reaches no tenant.
-    with pytest.raises(NotAuthorized):
-        await operator.issue_operator_token(reader, OperatorRole.READ)
+    # A token reaches no tenant.
     with pytest.raises(InvalidCredential):
         await manager.sign_in.get_identity_memberships(ictx, None, limit=10)
     with pytest.raises(InvalidCredential):
         await manager.sign_in.exchange_login(ictx, new_id())
     with pytest.raises(InvalidCredential):
         await manager.authenticate(request(), issued.token)
-    # An hour at most, never wider than the entry; a refused mint ends nothing.
-    admin = await minting_operator(manager, clock, "root@example.test", secret)
+    # The grant job's mint: an hour at most, never wider than the entry.
     with pytest.raises(ValidationFailed):
-        await operator.issue_operator_token(admin, OperatorRole.READ, timedelta(seconds=3601))
+        await manager.grant_operator_token(request(), "root@example.test", timedelta(seconds=3601))
     await seed_operator(manager, "sup@example.test", OperatorRole.READ)
-    _, sup_secret = await enrolled_operator(manager, operator, clock, "sup@example.test")
-    sup = await minting_operator(manager, clock, "sup@example.test", sup_secret)
     with pytest.raises(NotAuthorized):
-        await operator.issue_operator_token(sup, OperatorRole.WRITE)
+        await manager.grant_operator_token(
+            request(), "sup@example.test", operator_role=OperatorRole.WRITE
+        )
     # A token past its expiry is refused; one whose entry narrowed is narrowed.
-    writer = await operator.issue_operator_token(admin, OperatorRole.WRITE)
+    writer, _ = await operator_token(manager, "root@example.test", OperatorRole.WRITE)
     await manager.grant_operator(request(), "root@example.test", OperatorRole.READ)
     narrowed = await manager.admit_operator(
         await manager.authenticate_login(request(), writer.token)
@@ -416,53 +387,88 @@ async def test_an_operator_token_carries_one_permission_and_reaches_the_plane_on
         await manager.authenticate_login(request(), short.token)
 
 
-async def test_a_sign_in_with_its_code_mints_one_token_and_ends(
+async def test_a_confirmed_device_sign_in_answers_one_token(
     manager: TenancyManagerInterface,
-    operator: TenancyOperatorManagerImpl,
-    storage: TenancyStorageMemoryImpl,
-    clock: SteppingClock,
 ) -> None:
-    """The sign-in is exchanged for a token, as a tenant's is for a session:
-    it ends in the write that lands the token, so a leaked one mints nothing
-    more, and every read and write on the plane is a token's."""
+    """The poll that answered the token used the device code up: a second
+    poll with it, a replay or a retry after a lost answer, is refused."""
     await seed_operator(manager, "root@example.test")
-    admin, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
-    login = await second_factor(manager, "root@example.test", clock.code(secret))
-    minting = await manager.admit_operator(await manager.authenticate_login(request(), login.token))
-    with pytest.raises(NotAuthorized):
-        await operator.size(minting)
-    issued = await operator.issue_operator_token(minting, OperatorRole.READ)
-    row = await storage.read_auth_session_by_id(issued.id)
-    assert row is not None and row[1].token_hash == hash_token(issued.token)
-    assert row[1].created_by == minting.identity_id
-    ended = await storage.read_auth_session_by_id(minting.credential_id)
-    assert ended is not None and ended[1].revoked_at is not None
+    started = await manager.sign_in.start_operator_sign_in(request())
+    with pytest.raises(SignInPending):
+        await manager.sign_in.finish_operator_sign_in(
+            request(), started.device_code, OperatorRole.READ
+        )
+    operators_twin_of(manager).confirm_device(started.user_code, "root@example.test")
+    await manager.sign_in.finish_operator_sign_in(request(), started.device_code, OperatorRole.READ)
+    with pytest.raises(SignInRefused):
+        await manager.sign_in.finish_operator_sign_in(
+            request(), started.device_code, OperatorRole.READ
+        )
+
+
+async def test_the_operators_projects_events_end_its_tokens_and_the_customers_end_none(
+    manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
+) -> None:
+    """Checked with the operators' project's secret, `session.revoked` ends
+    the token that session minted and `user.deleted` every token of the
+    linked identity. The same events signed with the customers' secret are
+    refused, and an event of the customers' project ends none."""
+    await seed_operator(manager, "root@example.test")
+    await seed_operator(manager, "sup@example.test")
+    operators, customers = operators_twin_of(manager), twin_of(manager)
+    first, first_session = await operator_token(manager, "root@example.test")
+    second, _ = await operator_token(manager, "root@example.test")
+    machine = await manager.grant_operator_token(request(), "root@example.test")
+    other, _ = await operator_token(manager, "sup@example.test")
+    revoked: dict[str, object] = {
+        "id": first_session,
+        "user_id": operators.user("root@example.test").id,
+    }
+    deleted: dict[str, object] = {
+        "id": operators.user("root@example.test").id,
+        "email": "root@example.test",
+    }
+
+    # Signed with the customers' secret: the signature fails, nothing ends.
+    for event_type, data in (("session.revoked", revoked), ("user.deleted", deleted)):
+        with pytest.raises(DeliveryRefused):
+            operators.verify_delivery(*customers.signed_event(event_type, data))
+        # An event the customers' project did send names its own issuer.
+        delivery = customers.verify_delivery(*customers.signed_event(event_type, data))
+        assert await manager.end_operator_tokens(request(), delivery) == 0
+    for token in (first, second, machine, other):
+        await manager.authenticate_login(request(), token.token)
+
+    delivery = operators.verify_delivery(*operators.signed_event("session.revoked", revoked))
+    assert await manager.end_operator_tokens(request(), delivery) == 1
     with pytest.raises(CredentialExpired):
-        await manager.authenticate_login(request(), login.token)
-    with pytest.raises(CredentialExpired):
-        await operator.issue_operator_token(minting, OperatorRole.READ)
-    # One sign-in, one token: the enrolment's sign-in minted the other one.
-    listed = await operator.get_operator_tokens(admin, None, limit=10)
-    assert [t.id for t in listed.items] == [issued.id, admin.credential_id]
+        await manager.authenticate_login(request(), first.token)
+    await manager.authenticate_login(request(), second.token)
+    assert await manager.end_operator_tokens(request(), delivery) == 0, "a copy ends none"
+
+    delivery = operators.verify_delivery(*operators.signed_event("user.deleted", deleted))
+    assert await manager.end_operator_tokens(request(), delivery) == 2
+    for token in (second, machine):
+        with pytest.raises(CredentialExpired):
+            await manager.authenticate_login(request(), token.token)
+    await manager.authenticate_login(request(), other.token)  # another operator's stands
+    ended = await storage.read_auth_session_by_id(second.id)
+    assert ended is not None and ended[1].updated_by == EMPTY_UUID
 
 
 async def test_an_operator_lists_and_revokes_their_own_tokens_one_at_a_time(
     manager: TenancyManagerInterface,
     operator: TenancyOperatorManagerImpl,
     storage: TenancyStorageMemoryImpl,
-    clock: SteppingClock,
 ) -> None:
     """A revoke is a `revoked_at` the operator is named on, refused on the
     token's next request, idempotent, and the operator's own: another
     operator's token is none of theirs, and the grant job's machine tokens
     are listed by no person."""
     await seed_operator(manager, "root@example.test")
-    admin, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
+    admin = await signed_in_operator(manager, "root@example.test")
     minted = [
-        await operator.issue_operator_token(
-            await minting_operator(manager, clock, "root@example.test", secret), OperatorRole.READ
-        )
-        for _ in range(2)
+        (await operator_token(manager, "root@example.test", OperatorRole.READ))[0] for _ in range(2)
     ]
     await manager.grant_operator(request(), "provisioner@platform.acme.invalid", OperatorRole.WRITE)
     machine = await manager.grant_operator_token(request(), "provisioner@platform.acme.invalid")
@@ -493,7 +499,7 @@ async def test_an_operator_lists_and_revokes_their_own_tokens_one_at_a_time(
 
     # Another operator reaches none of them, whatever their entry.
     await seed_operator(manager, "sup@example.test")
-    sup, _ = await enrolled_operator(manager, operator, clock, "sup@example.test")
+    sup = await signed_in_operator(manager, "sup@example.test")
     with pytest.raises(NotFound):
         await operator.revoke_operator_token(sup, minted[1].id)
     await manager.authenticate_login(request(), minted[1].token)
@@ -505,26 +511,24 @@ async def test_an_operator_lists_and_revokes_their_own_tokens_one_at_a_time(
     assert ended.revoked_at is not None
 
 
-async def test_disabling_an_operator_ends_its_credentials_and_not_its_tenant_ones(
-    manager: TenancyManagerInterface, operator: TenancyOperatorManagerImpl, clock: SteppingClock
+async def test_disabling_an_operator_ends_its_tokens_and_not_its_tenant_credentials(
+    manager: TenancyManagerInterface, operator: TenancyOperatorManagerImpl
 ) -> None:
-    """Off the plane at once, for good: a grant made again revives no token
-    and no sign-in with a code. The person's tenant session is theirs, and
-    stands."""
-    _, org = await manager.bootstrap(
-        request(), "Root", "root", "root@example.test", "Root", operator_role=OperatorRole.WRITE
-    )
+    """Off the plane at once, for good: a grant made again revives no token.
+    The person's tenant session is theirs, and stands."""
+    _, org = await manager.bootstrap(request(), "Root", "root", "root@example.test", "Root")
+    await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
     tenant = await sign_in(manager, "root@example.test", org.id)
-    admin, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
+    signed_in, _ = await operator_token(manager, "root@example.test")
     token = await manager.grant_operator_token(request(), "root@example.test")
-    verified = await second_factor(manager, "root@example.test", clock.code(secret))
     await manager.disable_operator(request(), "root@example.test")
     await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
-    for credential in (token.token, verified.token):
+    for credential in (signed_in.token, token.token):
         with pytest.raises(CredentialExpired):
             await manager.authenticate_login(request(), credential)
+    admin = await signed_in_operator(manager, "root@example.test")
     listed = await operator.get_operator_tokens(admin, None, limit=10)
-    assert token.id not in {t.id for t in listed.items}
+    assert {token.id, signed_in.id}.isdisjoint({t.id for t in listed.items})
     assert (await manager.org.get_me(tenant)).user.id == tenant.user_id
 
 
@@ -554,9 +558,7 @@ def counted_reads(storage: TenancyStorageMemoryImpl, monkeypatch: pytest.MonkeyP
 
 async def test_each_credential_is_checked_in_the_fewest_reads(
     manager: TenancyManagerInterface,
-    operator: TenancyOperatorManagerImpl,
     storage: TenancyStorageMemoryImpl,
-    clock: SteppingClock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A session reads its digest and its principal. An api key reads its
@@ -574,10 +576,8 @@ async def test_each_credential_is_checked_in_the_fewest_reads(
     )
     key = await manager.credentials.create_api_key(owner, "ci", Role.MEMBER)
     await seed_operator(manager, "root@example.test")
-    _, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
-    minting = await minting_operator(manager, clock, "root@example.test", secret)
-    token = await operator.issue_operator_token(minting, OperatorRole.READ)
-    login = await second_factor(manager, "root@example.test", clock.code(secret))
+    signed_in, _ = await operator_token(manager, "root@example.test", OperatorRole.READ)
+    token = await manager.grant_operator_token(request(), "root@example.test")
     reads = counted_reads(storage, monkeypatch)
     await manager.authenticate(request(), session.token)
     assert reads == ["read_auth_session_by_digest", "read_principal"]
@@ -590,7 +590,7 @@ async def test_each_credential_is_checked_in_the_fewest_reads(
         request(), org[1].id, CredentialKind.API_KEY, key.api_key.id, record_use=False
     )
     assert reads == ["read_api_key", "read_principal"]
-    for credential in (login.token, token.token):
+    for credential in (signed_in.token, token.token):
         reads.clear()
         await manager.admit_operator(await manager.authenticate_login(request(), credential))
         assert reads == ["read_auth_session_with_identity_by_digest"]
@@ -1478,12 +1478,11 @@ async def test_one_person_joins_at_most_the_bound_of_orgs(
 async def test_an_operator_never_deletes_a_personal_org(
     manager: TenancyManagerInterface,
     operator: TenancyOperatorManagerImpl,
-    clock: SteppingClock,
     storage: TenancyStorageMemoryImpl,
 ) -> None:
     dee = await signed_up(manager, "dee@example.test", "Dee")
     await seed_operator(manager, "root@example.test")
-    admin, _ = await enrolled_operator(manager, operator, clock, "root@example.test")
+    admin = await signed_in_operator(manager, "root@example.test")
     with pytest.raises(PersonalOrgFixed):
         await operator.delete_org(admin, dee.org_id)
     org = await storage.read_org(dee.org_id)

@@ -3,14 +3,12 @@ hands back one frozen object with a field per manager."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 
 from acme.infra.cache import CacheInterface, CacheScope
 from acme.infra.root import InfraInterface
-from acme.integrations.identity import IdentityProviderInterface
+from acme.integrations.identity import IdentityProviderInterface, OperatorIdentityProviderInterface
 from acme.integrations.identity.absent import IdentityProviderAbsentImpl
 from acme.integrations.root import IntegrationsInterface
-from acme.om.base import utcnow
 from acme.om.change_events import ChangeEventsManagerInterface
 from acme.om.change_events.impl.manager import ChangeEventsManagerImpl, ChangeEventsOptions
 from acme.om.idempotency import IdempotencyManagerInterface
@@ -97,9 +95,10 @@ def build_managers(
     # A copy adds its entries below this line.
 ) -> Managers:
     """`integrations` is the root of the hosted services the managers front:
-    the identity provider, which the tenancy manager signs people in and
-    invites them through. None is a process that signs nobody in, and every
-    call that would reach the provider is refused as unavailable.
+    the identity provider's two projects, the customers', which the tenancy
+    manager signs people in and invites them through, and the operators',
+    which signs operators in. None is a process that signs nobody in, and
+    every call that would reach the provider is refused as unavailable.
 
     The options after `integrations` are what the process that sweeps sets
     on the managers it purges through: each one's retention and batch. None
@@ -126,6 +125,11 @@ def build_managers(
             IdentityProviderAbsentImpl()
             if integrations is None
             else integrations.get_identity_provider()
+        ),
+        operator_identity_provider=(
+            IdentityProviderAbsentImpl()
+            if integrations is None
+            else integrations.get_operator_identity_provider()
         ),
     )
     tenancy_operator = build_tenancy_operator(
@@ -257,18 +261,25 @@ def build_tenancy(
     relay: OutboxRelayInterface,
     cache: CacheInterface,
     options: TenancyOptions,
-    clock: Callable[[], datetime] = utcnow,
     *,
     identity_provider: IdentityProviderInterface,
+    operator_identity_provider: OperatorIdentityProviderInterface,
 ) -> TenancyManagerInterface:
     """The tenancy manager with its delegates, each built here and handed to
     it: a caller outside the namespace reaches a delegate through the
     manager, and no impl builds another. A delegate that calls a sibling
     takes it here, by its interface, and one that needs an operation of the
-    manager takes that one operation as a callable. `clock` is the one the
-    second factor's time step is read from."""
+    manager takes that one operation as a callable.
+
+    `identity_provider` is the customers' project, and
+    `operator_identity_provider` the operators', which signs operators in
+    and which the grant job creates them in (ADR 0109)."""
     sign_in = TenancySignInManagerImpl(
-        storage, relay, options, clock, identity_provider=identity_provider
+        storage,
+        relay,
+        options,
+        identity_provider=identity_provider,
+        operator_identity_provider=operator_identity_provider,
     )
     # The account's deletion writes a row under each place its person holds,
     # and a stage comes only from the manager's transition. The manager holds
@@ -295,6 +306,7 @@ def build_tenancy(
         org=org,
         members=members,
         credentials=credentials,
+        operator_identity_provider=operator_identity_provider,
     )
     return tenancy
 

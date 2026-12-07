@@ -4,12 +4,10 @@ the provider (the twin issues the code a browser brings back, and the
 callback route exchanges it), and a lease to hold."""
 
 import asyncio
-import base64
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
 
 import httpx
@@ -24,7 +22,6 @@ from acme.om.context import AppContext, AppType, OperatorRole, RequestContext, R
 from acme.om.leases.types.leasable_resource import LeasableResource, LeasableResourceKind
 from acme.om.storage.impl.memory import StorageMemoryImpl
 from acme.om.storage.root import StorageInterface
-from acme.om.tenancy.rules import totp_code, totp_step
 from acme.om.tenancy.types.identity import Identity
 from acme.om.tenancy.types.issued import IssuedLogin
 from acme.om.tenancy.types.membership import Membership
@@ -33,8 +30,6 @@ from acme.services.api.container import AppContainer
 from acme.services.api.settings import ApiSettings
 
 OWNER = {"email": "ann@example.test", "name": "Ann"}
-TOTP_KEY = "YWNtZS10ZXN0cy10b3RwLWtleS10aGlydHktdHdvISE="
-"""A Fernet-shaped key for the test container's TOTP secrets, tests only."""
 VERIFIER = "v" * 43
 """The PKCE verifier a test's callback sends: the twin checks one only for a
 code issued with a challenge, and the helpers here issue none."""
@@ -52,8 +47,8 @@ def build_container(
     **overrides: object,
 ) -> AppContainer:
     """The test container over the memory storage root, the local infra
-    root, and the identity provider's twin, which every test signs people in
-    through. A test that needs a bound or a deadline of its own names the
+    root, and the identity provider's twins, one per project, which every
+    test signs people and operators in through. A test that needs a bound or a deadline of its own names the
     settings it overrides, one that needs storage to behave a certain way
     passes its own root, and one that needs no provider passes
     `absent_integrations()`. The developer's `.env` is never read: its DSN
@@ -62,7 +57,6 @@ def build_container(
         {
             "_env_file": None,
             "environment": "test",
-            "totp_encryption_key": TOTP_KEY,
             **overrides,
         }
     )
@@ -70,7 +64,10 @@ def build_container(
         storage or StorageMemoryImpl(),
         InfraLocalImpl(tmp_path),
         settings,
-        integrations or IntegrationsOverImpl(IdentityProviderTwinImpl()),
+        integrations
+        or IntegrationsOverImpl(
+            IdentityProviderTwinImpl(), IdentityProviderTwinImpl(project="operators")
+        ),
     )
 
 
@@ -190,68 +187,52 @@ async def add_member(container: AppContainer, org_id: UUID, email: str, role: Ro
     return user
 
 
-def secret_of(otpauth_uri: str) -> bytes:
-    """The secret an authenticator app reads out of an `otpauth://` URI."""
-    encoded = parse_qs(urlparse(otpauth_uri).query)["secret"][0]
-    return base64.b32decode(encoded + "=" * (-len(encoded) % 8))
-
-
-def code_at(secret: bytes, steps_ahead: int) -> str:
-    """The code an authenticator shows `steps_ahead` time steps from now. A
-    test draws each code at a later step than the one before, since the plane
-    accepts a step once; the window reaches one step ahead of the clock."""
-    return totp_code(secret, totp_step(utcnow()) + steps_ahead)
-
-
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}", "X-App": "cli", "X-App-Version": "cli@test"}
 
 
-async def enrol_operator(
-    client: httpx.AsyncClient, container: AppContainer, email: str, role: OperatorRole
-) -> tuple[dict[str, str], bytes]:
-    """An operator through their first sign-in to the plane, over the API, and
-    the token that sign-in mints with the whole of the entry. Returns that
-    token's headers, which the plane reads and writes with, and the secret."""
-    signed_in, secret = await enrolled_sign_in(client, container, email, role)
-    token = await client.post(
-        "/v1/admin/me/tokens", headers=signed_in, json={"permission": role.value}
-    )
-    assert token.status_code == 200, token.text
-    return bearer(token.json()["token"]), secret
+def operators_twin_of(container: AppContainer) -> IdentityProviderTwinImpl:
+    """The twin of the operators' project the container signs operators in through."""
+    provider = container.integrations.get_operator_identity_provider()
+    assert isinstance(provider, IdentityProviderTwinImpl), "this container has no operators' twin"
+    return provider
 
 
-async def enrolled_sign_in(
-    client: httpx.AsyncClient, container: AppContainer, email: str, role: OperatorRole
-) -> tuple[dict[str, str], bytes]:
-    """An operator through their first sign-in to the plane, over the API: put
-    on the allowlist (seeded into an org of their own), admitted to enrol,
-    the secret minted and confirmed with this step's code, then signed in
-    again with the next step's. Returns that sign-in's headers, which mint
-    one token and do nothing else, and the secret. The next sign-in of the
-    same operator in one test is refused as a reused step unless the clock
-    has moved on, so a test signs in once; the grant job mints any other
-    token a test needs for the same identity."""
+async def granted_operator(container: AppContainer, email: str, role: OperatorRole) -> None:
+    """An operator seeded into an org of their own and granted, as the grant
+    job grants: on the allowlist, and linked to their user in the
+    operators' project."""
     slug = email.split("@")[0]
-    await container.managers.tenancy.bootstrap(
-        seed_request(), slug.title(), slug, email, "Op", operator_role=role
+    tenancy = container.managers.tenancy
+    await tenancy.bootstrap(seed_request(), slug.title(), slug, email, "Op")
+    await tenancy.grant_operator(seed_request(), email, role)
+
+
+async def operator_poll(
+    client: httpx.AsyncClient, container: AppContainer, email: str, permission: str
+) -> httpx.Response:
+    """The operators' device sign-in over the API: started, confirmed at the
+    operators' twin by the person who holds `email` there, and polled for a
+    token of `permission`. The poll's answer."""
+    started = await client.post("/v1/auth/operator/device")
+    assert started.status_code == 200, started.text
+    operators_twin_of(container).confirm_device(started.json()["user_code"], email)
+    return await client.post(
+        "/v1/auth/operator/device/token",
+        json={"device_code": started.json()["device_code"], "permission": permission},
     )
-    first = await login_token(client, container, email)
-    enrolling = bearer(first)
-    minted = await client.post("/v1/admin/me/totp", headers=enrolling)
-    assert minted.status_code == 200, minted.text
-    secret = secret_of(minted.json()["otpauth_uri"])
-    confirmed = await client.post(
-        "/v1/admin/me/totp/confirm", headers=enrolling, json={"totp_code": code_at(secret, 0)}
-    )
-    assert confirmed.status_code == 200, confirmed.text
-    login = await client.post(
-        "/v1/auth/second-factor",
-        headers=bearer(await login_token(client, container, email)),
-        json={"totp_code": code_at(secret, 1)},
-    )
-    assert login.status_code == 200, login.text
-    return bearer(login.json()["token"]), secret
+
+
+async def signed_in_operator(
+    client: httpx.AsyncClient, container: AppContainer, email: str, role: OperatorRole
+) -> dict[str, str]:
+    """A granted operator signed in through the operators' project, over the
+    API: the headers of the token the poll answered with the whole of the
+    entry, which the plane reads and writes with."""
+    await granted_operator(container, email, role)
+    answer = await operator_poll(client, container, email, role.value)
+    assert answer.status_code == 200, answer.text
+    return bearer(answer.json()["token"])
 
 
 async def a_dock(container: AppContainer, org_id: UUID, *labels: str) -> LeasableResource:

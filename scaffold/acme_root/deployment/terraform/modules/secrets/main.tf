@@ -1,7 +1,8 @@
 # Three kinds of secret live under one environment. The system's own
-# credentials (the four database URLs, the TOTP encryption key, the edge
-# secret, the Sentry DSN, the WorkOS application key and webhook secret) are
-# declared here and injected into tasks by the execution role.
+# credentials (the four database URLs, the edge secret, the Sentry DSN, and
+# each WorkOS application's key and webhook secret, the customers' and the
+# operators') are declared here and injected into tasks by the execution
+# role.
 # Application-managed secrets, the ones SecretsInterface reads at runtime,
 # live under "<prefix>app/", which is the value of ACME_SECRETS_NAME_PREFIX,
 # so a process can never reach its own bootstrap credentials through the
@@ -90,27 +91,6 @@ resource "aws_secretsmanager_secret_version" "login_url" {
   secret_id                = aws_secretsmanager_secret.login_url[each.key].id
   secret_string_wo         = "postgresql+asyncpg://${each.value}:${urlencode(ephemeral.random_password.login[each.key].result)}@${var.database_address}:${var.database_port}/${var.database_name}?ssl=require"
   secret_string_wo_version = var.database_password_version
-}
-
-# The key the API encrypts each person's TOTP secret under: 32 random bytes,
-# URL-safe base64 (a Fernet key). Written once and never again: a new key
-# would leave every enrolled secret unreadable, so a rotation is a change of
-# its own that re-encrypts, not a number raised here.
-ephemeral "random_password" "totp_encryption_key" {
-  length  = 32
-  special = false
-}
-
-resource "aws_secretsmanager_secret" "totp_encryption_key" {
-  name                    = "${var.prefix}totp_encryption_key"
-  recovery_window_in_days = local.recovery_window_in_days
-  tags                    = local.tags
-}
-
-resource "aws_secretsmanager_secret_version" "totp_encryption_key" {
-  secret_id                = aws_secretsmanager_secret.totp_encryption_key.id
-  secret_string_wo         = replace(replace(base64encode(ephemeral.random_password.totp_encryption_key.result), "+", "-"), "/", "_")
-  secret_string_wo_version = 1
 }
 
 # The value the portal's CloudFront distribution adds to every request it
@@ -237,6 +217,56 @@ resource "aws_secretsmanager_secret" "workos_webhook_secret" {
 
 resource "aws_secretsmanager_secret_version" "workos_webhook_secret" {
   secret_id     = aws_secretsmanager_secret.workos_webhook_secret.id
+  secret_string = "off"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
+# The operators' WorkOS application's API key (Acme Operators, in this
+# environment's operators' WorkOS environment, ADR 0109): the key that
+# creates each operator's user there. A process credential of the grant task
+# alone, which calls `list_users` and `create_user` with it; the API signs
+# operators in with the application's client id, which needs no key, and no
+# other process reaches the operators' application. Injected as
+# ACME_WORKOS_OPERATORS_API_KEY and named outside the application prefix.
+# Terraform creates it as "off", which leaves every person's grant refused
+# as unavailable until it is set, and never writes it again: set it once with
+#   aws secretsmanager put-secret-value --secret-id <prefix>workos_operators_api_key --secret-string <key>
+# The grant task reads it at its next run.
+resource "aws_secretsmanager_secret" "workos_operators_api_key" {
+  name                    = "${var.prefix}workos_operators_api_key"
+  recovery_window_in_days = local.recovery_window_in_days
+  tags                    = local.tags
+}
+
+resource "aws_secretsmanager_secret_version" "workos_operators_api_key" {
+  secret_id     = aws_secretsmanager_secret.workos_operators_api_key.id
+  secret_string = "off"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
+# The secret the operators' WorkOS environment signs its webhook deliveries
+# with, which the API checks at /webhooks/identity/operators before it
+# queues a delivery: a revoked session ends the operator token it minted, a
+# deleted user every token of the operator. The API's alone, injected as
+# ACME_WORKOS_OPERATORS_WEBHOOK_SECRET; the worker applies what is queued
+# and holds no part of it. Created as "off", which refuses every delivery
+# until it is set from the endpoint's page in that WorkOS environment:
+#   aws secretsmanager put-secret-value --secret-id <prefix>workos_operators_webhook_secret --secret-string <secret>
+# and roll the API so its tasks start with it.
+resource "aws_secretsmanager_secret" "workos_operators_webhook_secret" {
+  name                    = "${var.prefix}workos_operators_webhook_secret"
+  recovery_window_in_days = local.recovery_window_in_days
+  tags                    = local.tags
+}
+
+resource "aws_secretsmanager_secret_version" "workos_operators_webhook_secret" {
+  secret_id     = aws_secretsmanager_secret.workos_operators_webhook_secret.id
   secret_string = "off"
 
   lifecycle {

@@ -16,7 +16,6 @@ from acme.om.tenancy.types.invitation import Invitation
 from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.org import Org
-from acme.om.tenancy.types.sign_in_delay import SignInDelay
 from acme.om.tenancy.types.size import SystemSize
 from acme.om.tenancy.types.socket_ticket import SocketTicket
 from acme.om.tenancy.types.user import User
@@ -67,19 +66,34 @@ class TenancyStorageInterface(ABC):
         """Global table: identities have no tenant. A named atomic write that
         takes an operator off the allowlist, in one commit under the system
         scope: the identity as given (its entry cleared), its audit rows, and
-        the end, at `at`, of every operator credential it still holds live,
-        its operator tokens and its sign-ins that verified a second factor.
-        So a grant made again later revives none of them. Answers how many
-        credentials it ended."""
+        the end, at `at`, of every operator token it still holds live. So a
+        grant made again later revives none of them. Answers how many tokens
+        it ended."""
         ...
 
     @abstractmethod
     @tenantless
-    async def write_totp_secret(self, identity_id: UUID, sealed: str, at: datetime) -> bool:
-        """Global table: identities have no tenant. Puts a new sealed TOTP
-        secret on the identity, replacing one that was never confirmed, in one
-        conditional statement; False, and nothing written, once a secret is
-        confirmed."""
+    async def read_identity_by_operator_subject(self, issuer: str, subject: str) -> Identity | None:
+        """Global table: identities have no tenant. The operators' sign-in
+        lookup, by the issuer and the subject of the operators' project's
+        user the grant job linked: it runs before any identity is known, so it
+        takes the system scope, on the system login. Never by the email."""
+        ...
+
+    @abstractmethod
+    @tenantless
+    async def end_operator_tokens(
+        self,
+        at: datetime,
+        *,
+        identity_id: UUID | None = None,
+        provider_session_id: str | None = None,
+    ) -> int:
+        """Global: an operator token is a row of the system scope. Ends, at
+        `at`, in one statement, every operator token still live that the
+        identity holds, or that the operators' project's session minted;
+        exactly one of the two is given. Answers how many it ended, none for a
+        token ended already."""
         ...
 
     @abstractmethod
@@ -88,54 +102,6 @@ class TenancyStorageInterface(ABC):
         """Global table: identities have no tenant. Sets the person's time
         zone in one statement, and only that column; False when there is no
         such identity."""
-        ...
-
-    @abstractmethod
-    @tenantless
-    async def confirm_totp(self, identity_id: UUID, step: int, at: datetime) -> bool:
-        """Global table: identities have no tenant. Confirms the secret the
-        identity holds and records `step` as the last one used, in one
-        conditional statement; False when there is no secret or it is
-        confirmed already."""
-        ...
-
-    @abstractmethod
-    @tenantless
-    async def use_totp_step(self, identity_id: UUID, step: int) -> bool:
-        """Global table: identities have no tenant. Records `step` as the last
-        one a code was accepted for, only when it is later than the last one,
-        in one conditional statement; False for a step already used (or
-        older), so of two sign-ins presenting one code only one passes."""
-        ...
-
-    # The sign-in delay, keyed on the email's digest, is a system row.
-    @abstractmethod
-    @tenantless
-    async def read_sign_in_delay(self, email_digest: str) -> SignInDelay | None:
-        """Global table: a delay belongs to an email, known or not."""
-        ...
-
-    @abstractmethod
-    @tenantless
-    async def record_failed_sign_in(self, email_digest: str, at: datetime) -> None:
-        """Global table: a delay belongs to an email, known or not. One more
-        failed sign-in in the email's run, counted in the statement itself, so
-        guesses made at once are each counted."""
-        ...
-
-    @abstractmethod
-    @tenantless
-    async def clear_failed_sign_ins(self, email_digest: str) -> None:
-        """Global table: a delay belongs to an email, known or not. Ends the
-        run on a sign-in that succeeded."""
-        ...
-
-    @abstractmethod
-    @tenantless
-    async def purge_sign_in_delays(self, before: datetime, limit: int) -> int:
-        """Global table: a delay belongs to an email, known or not. The sweep
-        deletes at most `limit` runs whose last failure is older than
-        `before`; returns how many went."""
         ...
 
     # Orgs are the tenants; their own id is their org_id.
@@ -300,11 +266,11 @@ class TenancyStorageInterface(ABC):
     ) -> tuple[OutboxRow, ...]:
         """Cross-tenant: a person is erased across every tenant they are in,
         which is the one thing this write is. A named atomic hard delete, in
-        one commit or not at all: the identity (its second factor with it),
-        every user it is in any tenant, live or removed, with their
-        memberships, api keys, and socket tickets, every session it holds
-        (the tenants' sessions, its sign-ins, and its operator tokens), the
-        sign-in delay keyed on the digest of `email`, and every invitation
+        one commit or not at all: the identity (its link to the operators'
+        project with it), every user it is in any tenant, live or removed,
+        with their memberships, api keys, and socket tickets, every session
+        it holds (the tenants' sessions, its sign-ins, and its operator
+        tokens), and every invitation
         that holds `email`, folded, or names one of those users as the one
         who accepted it. The outbox rows land in the same commit, each under the
         tenant it names. A session or an api key that was still live when it
@@ -505,10 +471,7 @@ class TenancyStorageInterface(ABC):
         sign-in it was exchanged from, ended, in one commit or not at all, so
         a sign-in makes one auth session. A sign-in is a row of the system scope,
         which only the system scope writes, so this is one of the enumerated
-        transactions that open it; the insert runs under `org_id`. With
-        `EMPTY_UUID` as `org_id` the new row is the system scope's too: the
-        sign-in a second factor verified, or the operator token a sign-in
-        with one mints, each ending the sign-in it came from. The
+        transactions that open it; the insert runs under `org_id`. The
         sign-in must be in the system scope and still live as stored (not
         revoked); otherwise nothing lands: NotFound for a credential that is
         not in the system scope (a tenant's auth session among them), Conflict for

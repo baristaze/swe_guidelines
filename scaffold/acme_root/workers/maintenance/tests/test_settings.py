@@ -70,6 +70,8 @@ LOCAL_DEFAULT_SERVES_THE_CLOUD = {
     "flags_timeout_seconds": "the local default is the tuning",
     "workos_base_url": "the worker signs nobody in",
     "workos_timeout_seconds": "the worker signs nobody in",
+    "workos_operators_api_key": "the grant task's alone: the worker creates no operator",
+    "workos_operators_webhook_secret": "the API's alone: the worker applies what it checked",
     "version": "the image carries it",
     "metrics_host": "the collector sidecar shares the task's network namespace; 127.0.0.1 serves",
     "metrics_port": "9464, the port the service module tells the sidecar to scrape",
@@ -89,7 +91,6 @@ LOCAL_DEFAULT_SERVES_THE_CLOUD = {
     "idempotency_retention_hours": "one retention everywhere",
     "tenancy_retention_days": "one retention everywhere",
     "socket_ticket_retention_hours": "one retention everywhere",
-    "sign_in_delay_retention_hours": "one retention everywhere",
     "media_retention_days": "one retention everywhere",
     "media_pending_expiry_hours": "one retention everywhere",
     "change_event_retention_days": "one retention everywhere, set in code (ADR 0040)",
@@ -174,7 +175,6 @@ BOUNDED = (
     "idempotency_retention_hours",
     "tenancy_retention_days",
     "socket_ticket_retention_hours",
-    "sign_in_delay_retention_hours",
     "media_retention_days",
     "media_pending_expiry_hours",
 )
@@ -204,7 +204,6 @@ def test_the_sweep_defaults_keep_what_each_namespace_kept() -> None:
     assert settings.idempotency_retention_hours == 24
     assert settings.tenancy_retention_days == 30
     assert settings.socket_ticket_retention_hours == 24
-    assert settings.sign_in_delay_retention_hours == 30 * 24
     assert (settings.media_retention_days, settings.media_pending_expiry_hours) == (1, 24)
 
 
