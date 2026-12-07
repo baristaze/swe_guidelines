@@ -151,7 +151,10 @@ class Stack:
 @pytest.fixture
 def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
     twin = IdentityProviderTwinImpl()
-    container = build_container(tmp_path, integrations=IntegrationsOverImpl(twin))
+    container = build_container(
+        tmp_path,
+        integrations=IntegrationsOverImpl(twin, IdentityProviderTwinImpl(project="operators")),
+    )
     _, org = run(
         container.managers.tenancy.bootstrap(
             seed_request(), "Ajax", "ajax", OWNER["email"], OWNER["name"]

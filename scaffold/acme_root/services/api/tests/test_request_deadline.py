@@ -31,6 +31,7 @@ from acme.infra.exceptions import BackendUnreachable
 from acme.infra.queues import QueuesInterface
 from acme.infra.secrets import SecretsInterface
 from acme.integrations.identity import IdentityProviderInterface, OperatorIdentityProviderInterface
+from acme.integrations.identity.twin import IdentityProviderTwinImpl
 from acme.integrations.identity.workos import CREDENTIAL_CHECK_CODE, IdentityProviderWorkOSImpl
 from acme.integrations.impl.configured import IntegrationsOverImpl
 from acme.services.api.app import create_app
@@ -136,7 +137,7 @@ def over(tmp_path: Path, workos: WorkOS, deadline: float) -> AppContainer:
     )
     return build_container(
         tmp_path,
-        integrations=IntegrationsOverImpl(provider),
+        integrations=IntegrationsOverImpl(provider, IdentityProviderTwinImpl(project="operators")),
         request_deadline_seconds=deadline,
         local_login_mint=True,
     )

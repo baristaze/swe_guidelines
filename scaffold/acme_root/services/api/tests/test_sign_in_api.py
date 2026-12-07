@@ -47,7 +47,10 @@ def twin() -> IdentityProviderTwinImpl:
 
 @pytest.fixture
 def container(tmp_path: Path, twin: IdentityProviderTwinImpl) -> AppContainer:
-    return build_container(tmp_path, integrations=IntegrationsOverImpl(twin))
+    return build_container(
+        tmp_path,
+        integrations=IntegrationsOverImpl(twin, IdentityProviderTwinImpl(project="operators")),
+    )
 
 
 async def test_the_start_answers_where_the_browser_goes(client: httpx.AsyncClient) -> None:

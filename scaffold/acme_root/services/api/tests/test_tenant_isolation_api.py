@@ -146,7 +146,12 @@ async def seed_tenant(
 def container(tmp_path: Path) -> AppContainer:
     """The test container over the identity provider's twin, which the
     invitation routes send through."""
-    return build_container(tmp_path, integrations=IntegrationsOverImpl(IdentityProviderTwinImpl()))
+    return build_container(
+        tmp_path,
+        integrations=IntegrationsOverImpl(
+            IdentityProviderTwinImpl(), IdentityProviderTwinImpl(project="operators")
+        ),
+    )
 
 
 @pytest.fixture

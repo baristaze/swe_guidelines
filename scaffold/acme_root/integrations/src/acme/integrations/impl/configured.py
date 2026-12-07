@@ -68,18 +68,15 @@ def operator_identity_provider_for(
 
 class IntegrationsOverImpl(IntegrationsInterface):
     """The root over providers already built: a test's twins, or the absent
-    provider of a process that signs nobody in. With no operators' project
-    given, it holds the absent one."""
+    providers of a process that signs nobody in, one for each project."""
 
     def __init__(
         self,
         identity: IdentityProviderInterface,
-        operator_identity: OperatorIdentityProviderInterface | None = None,
+        operator_identity: OperatorIdentityProviderInterface,
     ) -> None:
         self._identity = identity
-        self._operator_identity = operator_identity or IdentityProviderAbsentImpl(
-            "no operators' identity project is configured"
-        )
+        self._operator_identity = operator_identity
 
     def get_identity_provider(self) -> IdentityProviderInterface:
         return self._identity
@@ -101,7 +98,10 @@ class IntegrationsOverImpl(IntegrationsInterface):
 
 def absent_integrations() -> IntegrationsInterface:
     """The root of a process that signs nobody in."""
-    return IntegrationsOverImpl(IdentityProviderAbsentImpl())
+    return IntegrationsOverImpl(
+        IdentityProviderAbsentImpl(),
+        IdentityProviderAbsentImpl("no operators' identity project is configured"),
+    )
 
 
 def operators_only(
