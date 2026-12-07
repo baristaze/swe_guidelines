@@ -17,22 +17,28 @@ places: it never arrives, the route refuses it, it waits on the queue,
 the worker fails it, or the worker drops it. This skill reads each
 place and says which one holds the deliveries, and why.
 
-The integration the tree holds is the identity provider's, at
-`/webhooks/identity`. An integration the tree adds has its own route,
-and only the route's reads, step 2's, are its own: the worker's counter
-carries only the subsystem and the outcome, its failure and drop lines
-name no provider, and every integration shares the `webhooks` queue and
-its dead letters.
+The integration the tree holds is the identity provider's, at two
+routes: `/webhooks/identity`, the customers' project's, and
+`/webhooks/identity/operators`, the operators' project's (ADR 0109),
+whose endpoint lives in the WorkOS environment `operators-<env>`
+(`deployment/workos/environments.yaml`). The worker names the first's
+deliveries `identity` and the second's `operator_identity`. An
+integration the tree adds has its own route, and only a route's reads,
+step 2's, are its own: the worker's counter carries only the subsystem
+and the outcome, its failure lines name no provider, and every route
+shares the `webhooks` queue and its dead letters.
 
 Read `../_shared/ops-preamble.md`, a path from this skill's folder,
 before the first step: the profiles and the account check are there.
 
 ## Input
 
-`--env local|staging|production [--route /webhooks/identity] [--since 6h]`
+`--env local|staging|production [--route /webhooks/identity | /webhooks/identity/operators] [--since 6h]`
 
 `--env` is required; ask for it when missing. `--route` is the
-integration's route, the identity provider's by default. `--since` is
+integration's route: `/webhooks/identity`, the customers' identity
+project's and the default, or `/webhooks/identity/operators`, the
+operators' project's, whose events end operator tokens. `--since` is
 the window, a duration ending now, six hours by default.
 
 ## Role and credential
@@ -108,7 +114,9 @@ is `acme-webhooks`, with `acme-webhooks-dead`.
    `acme_outcomes_total{subsystem="deliveries"}`, by outcome: `applied`
    and `duplicate` (applied now, or before; an event of the operators'
    project that ended no token is a `duplicate`), `unowned` (it names no
-   org, or an org that is gone) and `malformed` (not a delivery), both
+   org, or an org that is gone; never a delivery of the operators'
+   route, which the worker applies at the system scope, with no org)
+   and `malformed` (not a delivery), both
    dropped, and `failed` and `unknown_provider`, which stay on the
    queue to come back. `receive_failed` is a receive that never reached
    the queue. Locally, Prometheus through the port compose gives it:
@@ -196,15 +204,17 @@ is `acme-webhooks`, with `acme-webhooks-dead`.
    error, or nothing a reader can parse, is "not read", naming it.
 5. Find where the deliveries stop. Read the rows top to bottom, and
    report every row whose condition holds, in this order, each with the
-   counts that decided it. When the tree holds an integration besides
-   the identity provider's, "Fails in the worker" and "Dropped by the
+   counts that decided it. Both identity routes, and any the tree adds,
+   share the queue, so "Fails in the worker" and "Dropped by the
    worker" are reported as the queue's, not the route's, unless one of
-   the worker's lines names the provider:
+   the worker's lines names the route's provider: `operator_identity`
+   for `/webhooks/identity/operators`, `identity` for
+   `/webhooks/identity`:
 
    | Where | Condition | Why | Next |
    |---|---|---|---|
-   | Never arrives | The route answered nothing in the window | The provider stopped sending, or sends to another address; its own dashboard says which | the provider's endpoint and its state, by a person |
-   | Refused at the route | `400` answers | The signature, its timestamp, or the body did not check out, and nothing was queued. More than half of the route's answers: the signing secret differs between the provider and the environment. Half or fewer: a replay past the three-minute window, or a delivery the provider did not sign | more than half: the route's signing secret (the identity provider's is `ACME_WORKOS_WEBHOOK_SECRET`, as `docs/runbooks/providers/workos.md` sets it), by a person; half or fewer: nothing |
+   | Never arrives | The route answered nothing in the window | The provider stopped sending, or sends to another address; its own dashboard says which | the provider's endpoint and its state, by a person: the operators' route's in the WorkOS environment `operators-<env>` |
+   | Refused at the route | `400` answers | The signature, its timestamp, or the body did not check out, and nothing was queued. More than half of the route's answers: the signing secret differs between the provider and the environment. Half or fewer: a replay past the three-minute window, or a delivery the provider did not sign | more than half: the route's signing secret (`/webhooks/identity` checks `ACME_WORKOS_WEBHOOK_SECRET`, and `/webhooks/identity/operators` checks `ACME_WORKOS_OPERATORS_WEBHOOK_SECRET`, as `docs/runbooks/providers/workos.md` sets them), by a person; half or fewer: nothing |
    | Refused at the route | `503` or another `5xx` | The route could not check a delivery or could not queue it, and its `on POST <route>:` line gives the reason, such as no signing secret, no provider configured, or the queue refusing the send. A local stack with no provider configured answers `503` by design | `ops-investigate` over the same window |
    | Waits on the queue | `2xx` answers, the queue's visible count above 0, and few or no worker outcomes, or `receive_failed` | The worker is not running, or cannot reach the queue | `ops-investigate` over the same window |
    | Fails in the worker | `failed` or `unknown_provider`, or dead letters above 0 | The worker received the delivery and could not apply it: the exception under its `failed on receive` line names what refused it. `unknown_provider` is a provider this worker does not know, such as a worker older than the API. A dead letter is a delivery that failed every receive | `ops-investigate --request-id <id>`, the last failed receive's request id, or for an `unknown_provider` line, that line's own; a dead letter with no failed receive in the window: `ops-investigate` with no request id, saying the window holds no receive of it |
