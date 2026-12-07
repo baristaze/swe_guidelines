@@ -132,6 +132,29 @@ def test_every_setting_is_in_env_example() -> None:
     assert not missing, f"settings fields absent from .env.example: {missing}"
 
 
+def shown_numbers(env_example: str) -> dict[str, float]:
+    """The number each `NAME=` or `#NAME=` line shows, by name."""
+    return {
+        name: float(value)
+        for name, value in re.findall(
+            r"^#?([A-Z][A-Z0-9_]*)=(-?[0-9]+(?:\.[0-9]+)?)\s*$", env_example, flags=re.MULTILINE
+        )
+    }
+
+
+def test_every_number_env_example_shows_is_its_default() -> None:
+    """`.env.example` is the one copy of a default that cannot read it, and a
+    copied `.env` pins what it shows: a number there that is not its
+    setting's default would change the setting it documents."""
+    shown = shown_numbers((repository_root() / ".env.example").read_text())
+    drifted = sorted(
+        f"{knob}={shown[knob]:g}, default {info.default!r}"
+        for field, info in ApiSettings.model_fields.items()
+        if (knob := f"{PREFIX}{field.upper()}") in shown and shown[knob] != info.default
+    )
+    assert not drifted, f".env.example shows a number that is not its setting's default: {drifted}"
+
+
 def environments() -> list[Path]:
     return sorted((repository_root() / "deployment" / "terraform" / "environments").iterdir())
 
