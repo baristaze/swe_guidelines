@@ -407,9 +407,10 @@ duplicate generated ones; `fetch` outside the client.
 ## DEL-16 The operator console shares the stack, never the security context
 
 **Principle.** The operator console is a separate application sharing
-the portal's stack, design tokens, component kit, sign-in flow, and API
-client, and never its security context. It has its own origin, bundle,
-and routes under `/v1/admin/*`, and holds no realtime socket.
+the portal's stack, design tokens, component kit, and API client, and
+never its security context. It has its own origin, bundle, and routes
+under `/v1/admin/*`, and holds no realtime socket. It signs in through
+the operators' device sign-in alone (CTX-38).
 
 **Source.** Client App Architecture, The Operator Console.
 
@@ -1231,7 +1232,8 @@ no record of the choice; a production database in one zone with
 customers on it, or with no point-in-time recovery; a `main` that
 merges without review; a root with no lock file or an unpinned
 provider. (A task or a database with a public address is NET-12; the
-second factor at sign-in is OPS-07.)
+second factor of the identity center and of the operators'
+identity-provider project is OPS-07.)
 
 **Severity.** medium
 

@@ -544,9 +544,9 @@ flag (operator screens in the portal's bundle are DEL-16); an
 `OperatorContext` with a tenant field; an operator write that a
 read-only allowlist entry reaches; a manager method that accepts either
 context type; an operator route that reaches a tenant manager; an API
-key or an auth session admitted to the operator plane, since the operator
-gate admits only the person's own sign-in. (The second factor that
-sign-in needs is OPS-07.)
+key, an auth session, or a sign-in admitted to the operator plane, since
+the operator gate admits an operator token alone. (How a token is
+minted is CTX-38, and the operators' project's second factor OPS-07.)
 
 **Severity.** high
 
@@ -772,7 +772,9 @@ routes in place of an auth session; an unverified address admitted, or
 an identity keyed on an email the provider may reassign; a second auth
 session or membership model for federated users; a tenant manager that
 branches on the provider; no twin, so the tests cannot sign in without
-the network (the twin itself is DEL-05).
+the network (the twin itself is DEL-05). (The operators' sign-in, which
+finds an operator by issuer and subject alone and creates nothing, is
+CTX-38.)
 
 **Severity.** high
 
@@ -943,34 +945,22 @@ points an integration at a secret it does not own.
 
 **Severity.** high
 
-## CTX-36 Wrong codes throttle in storage; auth sessions have two lifetimes
+## CTX-36 Auth sessions have two lifetimes, and API keys an expiry
 
-**Principle.** The second factor has a defense that does not fail
-open: the tenancy manager counts wrong second-factor codes in its own
-storage, keyed on the digest of the identity's email. Past a few free
-failures, each one doubles the delay before the next code for that
-email is checked, up to a cap. A code inside the delay is refused `429`
-before it is checked, and a right code clears the count. Every auth
-session has an idle and an absolute lifetime, both settings, and every
-API key an expiry. Only a sign-in starts the absolute lifetime: an auth
-session made from another, as a switch of tenant makes it, keeps the
-deadline of the one it ends.
+**Principle.** Every auth session has an idle and an absolute lifetime,
+both settings, and every API key an expiry. Only a sign-in starts the
+absolute lifetime: an auth session made from another, as a switch of
+tenant makes it, keeps the deadline of the one it ends.
 
 **Source.** The Network Layer, Auth: the Gateway Verifies, the Tenancy
 Domain Owns.
 
-**Look for.** `verify_second_factor` and where it records a wrong code;
-what the count is keyed on, the delay it applies, its free failures,
-base, and cap, and whether the refusal comes before the code is
-checked; the auth session's idle and absolute lifetimes in settings and
-where each is checked; the deadline an auth session takes when an auth
-session was presented to make it; the expiry on an API key.
+**Look for.** The auth session's idle and absolute lifetimes in
+settings and where each is checked; the deadline an auth session takes
+when an auth session was presented to make it; the expiry on an API
+key.
 
-**Violation.** A second factor whose only defense is the per-address
-rate limit on the cache, which fails open; a count of wrong codes kept
-in the cache instead of the tenancy manager's storage; a code inside
-the delay that is still checked, or a right code that leaves the count
-standing; an auth session with no idle or no absolute lifetime; a
+**Violation.** An auth session with no idle or no absolute lifetime; a
 switch that gives the new auth session a full lifetime, so an auth
 session renews itself with no sign-in; an API key with no expiry.
 
@@ -1000,41 +990,43 @@ role comparison made once, when the key is minted, and never again.
 
 **Severity.** high
 
-## CTX-38 An agent reaches the operator plane with an operator token
+## CTX-38 Every caller reaches the operator plane with an operator token
 
-**Principle.** Agents and pipelines never reach the operator plane on a
-person's sign-in. The traffic generator, the deployed smoke test, and a
-supporter agent use an operator token. An operator signed in with the
-second factor mints it, or the grant job does for the provisioner and
-the smoke identity. It carries one operator permission, expires within
-one hour, and is an auth session of kind `operator`, stored as its
-digest and shown once. The mint route is `POST /v1/admin/me/tokens`;
-the grant job writes its tokens into the secret store. `admit_operator`
-admits it as the one named exception to "a sign-in alone never admits".
-The ops env file holds `<ROOT>_OPERATOR_TOKEN`, a `read` token, and no
-TOTP secret or `write` token.
+**Principle.** A person, an agent, and a pipeline present an operator
+token. A person's is minted only by the operators' identity-provider
+project's device sign-in: its confirmed poll answers the token, never
+wider than the allowlist entry, for the operator found by that project's
+issuer and subject, never by email. The grant job mints the
+provisioner's and the smoke identity's. A token carries one permission,
+expires within one hour, and is an auth session of kind `operator`,
+stored as its digest. The project's signed events end tokens: a revoked
+session its own, a deleted user every token of the identity, and no
+event of the customers' project any. The ops env file holds
+`<ROOT>_OPERATOR_TOKEN`, a `read` token, and no `write` token.
 
 **Source.** TenantContext, The Operator Context; The Network Layer, The
 Gateway; Deployment, Migrating a Deployed Database; Operations,
 Operator Credentials.
 
-**Look for.** How the traffic generator, the smoke test, and each
-agent skill authenticate to the operator plane; where an operator
-token is minted (`issue_operator_token`, `grant_operator_token`), its
-permission, its expiry, and how it is stored and found
-(`read_auth_session_by_digest`);
-the mint route and whether it refuses a stage that came from a
-token; where the grant job puts the token it mints; what
-`admit_operator` accepts; the keys in each ops env file, and which
-file each skill sources.
+**Look for.** How a person, the traffic generator, the smoke test, and
+each agent skill authenticate to the operator plane; the operators'
+device sign-in, the poll that answers the token, the permission it
+grants, and how it finds the operator; where an operator token is
+minted (`issue_operator_token`, `grant_operator_token`), its expiry,
+and how it is stored and found (`read_auth_session_by_digest`). The
+operators' project's webhook route, the secret it checks, and what each
+event ends; where the grant job puts the token it mints; the keys in
+each ops env file, and which file each skill sources.
 
-**Violation.** An agent or a pipeline that reaches the operator plane
-on a person's sign-in or holds a TOTP secret; an operator token with
-more than one permission, an expiry past one hour, or a value stored in
-the clear; a token minted by a sign-in with no second factor, or by
-another token; a grant job that prints a token instead of writing it
-into the secret store; a `write` token in the file a reading skill
-sources; a gate that admits some other credential without a second
-factor.
+**Violation.** A person's token minted any way but the operators'
+device sign-in, as by a sign-in, a code, or another token; a token
+wider than its allowlist entry, with more than one permission, an
+expiry past one hour, or a value stored in the clear; an operator found
+by an email, or by a user of the customers' project; a token that
+outlives the revoked session that minted it or its identity's deleted
+user, or one ended by an event of the customers' project or a delivery
+the operators' project did not sign; a grant job that prints a token
+instead of writing it into the secret store; a `write` token in the
+file a reading skill sources.
 
 **Severity.** high

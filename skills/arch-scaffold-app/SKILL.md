@@ -41,9 +41,9 @@ portal.
 |------|--------|
 | `pyproject.toml` (root) (CLI) | the member in `[tool.uv.workspace] members` |
 | `.env.example`, `scripts/dev.sh`, `Makefile` (`urls`) (browser app) | its dev port, its dev server started, and its local URL below the marker in `urls`; no `public/config.json`, since locally the build variables apply, as the portal's `src/app/config.ts` says |
-| `clients/typescript/src/types/<ns>.ts`, `src/index.ts` (browser app) | each type the app reads that the facade lacks, re-exported from the schema as the facade's others are (for the console, the operator plane's: the org page, the issued operator token, the TOTP views, the operator role), and a namespace with no facade file gets one, with its line in `index.ts` |
+| `clients/typescript/src/types/<ns>.ts`, `src/index.ts` (browser app) | each type the app reads that the facade lacks, re-exported from the schema as the facade's others are (for the console, the operator plane's: the org page, the operators' device sign-in and the operator token it answers, the operator role), and a namespace with no facade file gets one, with its line in `index.ts` |
 | `apps/portal/package.json` (`admin`) | `exports` for the design kit, as `clients/typescript/package.json` exports its entry: `"./design/kit": "./src/design/kit/index.tsx"`, `"./design/tokens": "./src/design/tokens.ts"`, and `"./design/*.css": "./src/design/*.css"`; the console depends on the portal's package as `workspace:*` and imports `<the portal's package>/design/kit` |
-| `services/api/src/<name>/services/api/settings.py`, `.env.example`, `deployment/terraform/modules/environment/main.tf` (`api_sign_in_environment`), `deployment/workos/environments.yaml`, `docs/runbooks/providers/workos.md` (browser app that signs in) | the app's own `/auth/callback`, and its `/signed-out`, beside the portal's in every list: the API's redirect and sign-out return defaults (its local port), each deployed environment's, the WorkOS application's redirect and sign-out URIs, and the runbook's table |
+| `services/api/src/<name>/services/api/settings.py`, `.env.example`, `deployment/terraform/modules/environment/main.tf` (`api_sign_in_environment`), `deployment/workos/environments.yaml`, `docs/runbooks/providers/workos.md` (browser app that signs in through the customers' project, so never `admin`) | the app's own `/auth/callback`, and its `/signed-out`, beside the portal's in every list: the API's redirect and sign-out return defaults (its local port), each deployed environment's, the WorkOS application's redirect and sign-out URIs, and the runbook's table |
 | `deployment/terraform/modules/environment/main.tf` (browser app) | a `static_site` instance beside `module "portal"`, on its own subdomain of the portal's app domain, `admin.<app domain>` for the console, in the portal's hosted zone unless a zone of its own is set up, with its certificate and its alias record there, as `app_certificate` and `domain_records` hold the portal's |
 | `deployment/terraform/modules/environment/outputs.tf`, `environments/staging/outputs.tf`, `environments/prod/outputs.tf`, `scripts/deploy_static.sh` (browser app) | `<app>_bucket`, `<app>_distribution_id`, and `<app>_url` beside the portal's, and the app's name in the script's name check |
 | `.github/workflows/deploy-staging.yml`, `deploy-production.yml` (browser app) | its bundle built once under the commit by staging and promoted to production, never built again, beside the portal's |
@@ -65,12 +65,18 @@ portal.
 2. The console imports the client from `clients/typescript/`, never
    through the portal, and takes the portal's design kit as a workspace
    dependency; it copies neither. It holds no socket, no tenant context,
-   no membership picker, and no org chip. Its sign-in
-   is the person's own, then the second factor the operator gate asks
-   for, `POST /v1/auth/second-factor`. It renders the gate's refusals:
-   `second_factor_required`, and `second_factor_not_enrolled`, which
-   leads to the enrolment under `/v1/admin/me/totp`. The console never
-   stores the enrolment's secret.
+   no membership picker, and no org chip. Its sign-in is the device
+   sign-in of the operators' identity-provider project: it shows the
+   code and the link the start answers, and polls until the person
+   confirms them there. The confirmed poll answers the operator token,
+   the console's bearer, at the permission the start asked for and
+   never wider than the person's allowlist entry. The console starts
+   the sign-in for `read`, which is enough to investigate. It asks for
+   `write` only when the person picks a step that writes, in a sign-in
+   of its own, and holds that token for that step alone.
+   The console never takes a sign-in or an auth session of the
+   customers' project. When the gate refuses the token, past its hour
+   or ended by the project's events, the console signs in again.
 3. A second portal works in one tenant at a time, as the portal does:
    no screen past the gate renders before a membership is chosen, and a
    switch clears the query cache and every tenant store and reopens the

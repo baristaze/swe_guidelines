@@ -171,9 +171,12 @@ tag; a staging role that lists a production resource.
 **Principle.** People sign in through the identity center with a second
 factor: no cloud user, no long-lived key. The investigator trusts the
 everyday role by pattern, which in production writes nothing, and an
-agent chains from the person's session. The operator gate admits an
-operator's sign-in only with a second factor, a TOTP code enrolled per
-operator identity.
+agent chains from the person's session. An operator signs in through
+the operators' identity-provider project, which requires its second
+factor at every sign-in, with the email code its one method and single
+sign-on, OAuth, and sign-up off there. The operator gate admits only
+the token that project's device sign-in answers, or one the grant job
+mints.
 
 **Source.** Operations, Operator Roles; The Network Layer, The Gateway;
 TenantContext, The Operator Context; Deployment, Security Defaults.
@@ -181,16 +184,20 @@ TenantContext, The Operator Context; Deployment, Security Defaults.
 **Look for.** Any cloud user or access key in the roots, the scripts,
 or the cloud tool's configuration; the trust policy of each
 investigator role and the principal pattern it matches, and the
-profile chain to it; the operator gate, where `admit_operator` sits,
-and the second factor it checks and where each operator enrolls it.
+profile chain to it; the operators' project's settings as the
+repository records them or asks a person to check them (its second
+factor, its methods, and sign-up), and what the operator gate, where
+`admit_operator` sits, admits and from which project.
 
 **Violation.** A cloud user, or an access key minted for a person or an
 agent; an investigator role that trusts another account, or a
 principal by a copied generated name; an agent profile holding a key
 of its own instead of chaining from a person's session; a production
 everyday permission set that writes; a sign-in to the identity center
-with no second factor; an operator admitted to the plane on a sign-in
-alone, or with a factor no operator identity enrolled.
+with no second factor; an operators' project that does not require its
+second factor, or has single sign-on, OAuth, or sign-up on; an operator
+admitted to the plane by a sign-in, an auth session, or a code of the
+customers' project.
 
 **Severity.** high
 
