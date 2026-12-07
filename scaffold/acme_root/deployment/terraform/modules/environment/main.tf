@@ -70,12 +70,14 @@ locals {
   # same settings and refuse a sign-in or a sign-out that comes back anywhere
   # but this environment's own portal. People sign in through the Acme App,
   # the WorkOS application of this environment; its sign-out URIs list the
-  # same `/signed-out` page.
+  # same `/signed-out` page. Operators sign in through Acme Operators, in an
+  # environment of their own (ADR 0109); its client id is public too.
   api_sign_in_environment = {
-    ACME_IDENTITY_PROVIDER     = "workos"
-    ACME_WORKOS_CLIENT_ID      = var.workos_client_id
-    ACME_SIGN_IN_REDIRECT_URIS = jsonencode(["https://${var.app_domain_name}/auth/callback"])
-    ACME_SIGN_OUT_RETURN_URIS  = jsonencode(["https://${var.app_domain_name}/signed-out"])
+    ACME_IDENTITY_PROVIDER          = "workos"
+    ACME_WORKOS_CLIENT_ID           = var.workos_client_id
+    ACME_WORKOS_OPERATORS_CLIENT_ID = var.workos_operators_client_id
+    ACME_SIGN_IN_REDIRECT_URIS      = jsonencode(["https://${var.app_domain_name}/auth/callback"])
+    ACME_SIGN_OUT_RETURN_URIS       = jsonencode(["https://${var.app_domain_name}/signed-out"])
   }
 
   # A serving process connects as the runtime login, and as the system login
@@ -336,8 +338,11 @@ module "migrate" {
 # The grant task runs `acme-api grant-operator`: a person's operator
 # permission, or a minted token written to its secret. It connects as the
 # runtime and system logins, and its role holds one write, PutSecretValue on
-# the two token secrets. The grant workflow starts it with its command as an
-# override; the definition's own command only prints the usage.
+# the two token secrets. A person's grant first finds or creates their user
+# in the operators' WorkOS application (`list_users`, `create_user`), so the
+# task, and no other process, holds that application's API key. The grant
+# workflow starts it with its command as an override; the definition's own
+# command only prints the usage.
 module "grant" {
   source = "../task"
 
@@ -351,7 +356,9 @@ module "grant" {
     ACME_SERVICE_NAME = "grant"
   })
 
-  secrets = local.process_secrets
+  secrets = merge(local.process_secrets, {
+    ACME_WORKOS_OPERATORS_API_KEY = module.secrets.workos_operators_api_key_secret_arn
+  })
 }
 
 # A stateless service rolls with one extra replica (the module's defaults).
@@ -377,11 +384,14 @@ module "api" {
   policy_arns        = local.process_policies
 
   secrets = merge(local.process_secrets, {
-    ACME_TOTP_ENCRYPTION_KEY = module.secrets.totp_encryption_key_secret_arn
-    ACME_WORKOS_API_KEY      = module.secrets.workos_api_key_secret_arn
-    # The API alone receives the identity provider's deliveries and checks
-    # their signature; the worker handles them from the queue.
-    ACME_WORKOS_WEBHOOK_SECRET = module.secrets.workos_webhook_secret_arn
+    ACME_WORKOS_API_KEY = module.secrets.workos_api_key_secret_arn
+    # The API alone receives the identity provider's deliveries, each
+    # application's at its own route, and checks their signature with that
+    # application's secret; the worker handles them from the queue. The API
+    # signs operators in with the operators' client id alone: their
+    # application's key is the grant task's.
+    ACME_WORKOS_WEBHOOK_SECRET           = module.secrets.workos_webhook_secret_arn
+    ACME_WORKOS_OPERATORS_WEBHOOK_SECRET = module.secrets.workos_operators_webhook_secret_arn
     # What the portal's distribution sends in X-Acme-Edge: beside it, the
     # address CloudFront appended to X-Forwarded-For names the client.
     ACME_EDGE_SECRET = module.secrets.edge_secret_arn
@@ -467,10 +477,13 @@ module "maintenance" {
     ACME_WORKOS_API_KEY = module.secrets.workos_api_key_secret_arn
   })
 
+  # Of the operators' application it holds the client id alone, which names
+  # the issuer of the events it applies: the API checked their signature.
   environment_variables = merge(local.process_environment, {
-    ACME_SERVICE_NAME      = "maintenance"
-    ACME_IDENTITY_PROVIDER = "workos"
-    ACME_WORKOS_CLIENT_ID  = var.workos_client_id
+    ACME_SERVICE_NAME               = "maintenance"
+    ACME_IDENTITY_PROVIDER          = "workos"
+    ACME_WORKOS_CLIENT_ID           = var.workos_client_id
+    ACME_WORKOS_OPERATORS_CLIENT_ID = var.workos_operators_client_id
   })
 
   # The serving process answers /healthz on its metrics port from its

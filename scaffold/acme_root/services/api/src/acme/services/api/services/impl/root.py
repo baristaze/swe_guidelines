@@ -95,6 +95,10 @@ def build_services(
             managers.tenancy, managers.change_events, infra.get_topics(), head_max_age
         ),
         tenancy=TenancyServiceImpl(managers.tenancy),
-        webhooks=WebhooksServiceImpl(integrations.get_identity_provider(), infra.get_queues()),
+        webhooks=WebhooksServiceImpl(
+            integrations.get_identity_provider(),
+            integrations.get_operator_identity_provider(),
+            infra.get_queues(),
+        ),
         # A copy adds its entries below this line.
     )

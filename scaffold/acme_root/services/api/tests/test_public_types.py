@@ -1,6 +1,5 @@
 """The naming rule of the wire types, held over the emitted document: a view
-that carries a freshly minted secret (a token, a key, a ticket, a TOTP
-secret) is an
+that carries a freshly minted secret (a token, a key, a ticket) is an
 `Issued...View`, so the one-time nature is in the name a client reads."""
 
 from pathlib import Path
@@ -26,7 +25,6 @@ def test_a_view_that_carries_a_minted_secret_is_named_issued(tmp_path: Path) -> 
         "IssuedLoginView",
         "IssuedOperatorTokenView",
         "IssuedTicketView",
-        "IssuedTotpSecretView",
     ]
     assert all(name.startswith("Issued") for name in carrying)
     ticket = document["paths"]["/v1/realtime/tickets"]["post"]["responses"]["201"]

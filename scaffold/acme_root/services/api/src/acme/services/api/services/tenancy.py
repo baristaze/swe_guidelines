@@ -28,15 +28,16 @@ from acme.services.api.types.tenancy import (
     IssuedApiKeyView,
     IssuedAuthSessionView,
     IssuedLoginView,
+    IssuedOperatorTokenView,
     LogoutRequest,
     MembershipChoicePageView,
     MembershipChoiceView,
     MembershipPageView,
     MembershipView,
     MeView,
+    OperatorDeviceTokenRequest,
     OrgDeletedView,
     OrgView,
-    SecondFactorRequest,
     SignedOutView,
     SignInCallbackRequest,
     SignInStartRequest,
@@ -76,9 +77,18 @@ class TenancyServiceInterface(ABC):
     ) -> IssuedLoginView: ...
 
     @abstractmethod
-    async def verify_second_factor(
-        self, ictx: IdentityContext, body: SecondFactorRequest
-    ) -> IssuedLoginView: ...
+    async def start_operator_sign_in(self, rctx: RequestContext) -> DeviceSignInView:
+        """System-internal: the operators' device sign-in, at their own
+        identity-provider project."""
+        ...
+
+    @abstractmethod
+    async def finish_operator_sign_in(
+        self, rctx: RequestContext, body: OperatorDeviceTokenRequest
+    ) -> IssuedOperatorTokenView:
+        """System-internal: the operators' poll, which answers the operator
+        token once the person confirmed the sign-in."""
+        ...
 
     @abstractmethod
     async def exchange_auth_session(

@@ -947,7 +947,6 @@ PURGE_READS = (
     "read_purgeable",
     "purge_files_across_tenants",
     "purge_records",
-    "purge_sign_in_delays",
     "trim",
     "purge_settled",
 )
@@ -1002,7 +1001,6 @@ async def test_a_living_tenant_costs_the_purges_nothing(
         "MediaStorageMemoryImpl.read_purgeable",
         "OrchestrationsStorageMemoryImpl.purge_settled",
         "TenancyStorageMemoryImpl.purge_deleted",
-        "TenancyStorageMemoryImpl.purge_sign_in_delays",
     ], calls
 
 
@@ -1060,7 +1058,6 @@ async def test_a_pass_purges_every_row_past_its_retention_and_keeps_what_lives(
     invitation = await tenancy.members.invite_member(ann, "carol@example.test", Role.MEMBER)
     await tenancy.members.revoke_invitation(ann, invitation.id)
     ticket = await tenancy.issue_ticket(ann)
-    await tenancy_rows.record_failed_sign_in("a-digest", utcnow())
 
     deleted = await upload(container, ann, "old.png")
     await media.delete_file(ann, deleted.id)
@@ -1109,7 +1106,6 @@ async def test_a_pass_purges_every_row_past_its_retention_and_keeps_what_lives(
             "expired session": await tenancy_rows.read_auth_session(org, ann.credential_id),
             "ticket": next((t for _, t in tickets if t.ticket_hash == ticket_hash), None),
             "closed invitation": await tenancy_rows.read_invitation(org, invitation.id),
-            "failed sign-ins": await tenancy_rows.read_sign_in_delay("a-digest"),
             "deleted file": await media_rows.read_file(org, deleted.id),
             "abandoned upload": await media_rows.read_file(org, abandoned.id),
             "settled record": await records.read_orchestration(org, settled.id),
@@ -1118,7 +1114,7 @@ async def test_a_pass_purges_every_row_past_its_retention_and_keeps_what_lives(
         }
         return {name: row for name, row in found.items() if row is not None}
 
-    assert len(await past_their_retention()) == 12, "every row is there before the pass"
+    assert len(await past_their_retention()) == 11, "every row is there before the pass"
     assert await buckets.exists(org, Buckets.USER_FILE_UPLOADS, deleted.key)
 
     move_on(container, monkeypatch, LATER)

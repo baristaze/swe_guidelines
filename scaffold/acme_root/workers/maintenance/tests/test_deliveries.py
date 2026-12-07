@@ -13,14 +13,15 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from worker_support import build_container, ended, sign_in
+from worker_support import build_container, ended, operators_twin_of, request, sign_in, signing
 
 from acme.infra.queues import QueueMessage, Queues
 from acme.integrations.identity import ProvidedDelivery
 from acme.integrations.identity.twin import IdentityProviderTwinImpl
 from acme.om.base import new_id, utcnow
 from acme.om.change_events.types.change_event import ChangeEvent
-from acme.om.context import TenantContext
+from acme.om.context import OperatorRole, TenantContext
+from acme.om.exceptions import CredentialExpired
 from acme.workers.maintenance.container import WorkerContainer
 from acme.workers.maintenance.deliveries import MAX_VISIBILITY, DeliveryConsumer, DeliveryOptions
 from acme.workers.maintenance.main import build_consumer
@@ -256,3 +257,33 @@ async def test_the_consumer_runs_until_it_is_stopped(tmp_path: Path) -> None:
     await ended(running)
     assert len(await received(container, ctx)) == 1
     assert await depth(container) == (0, 0)
+
+
+async def test_the_operators_projects_event_ends_its_token_at_the_system_scope(
+    tmp_path: Path,
+) -> None:
+    """A delivery the API checked under the operators' project's secret
+    names no org: the consumer applies it at the system scope, where a
+    revoked session ends the operator token it minted. A copy ends none,
+    and is deleted as a duplicate."""
+    container = build_container(tmp_path)
+    tenancy = signing(container)
+    await tenancy.bootstrap(request(), "Root", "root", "root@example.test", "Root")
+    await tenancy.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    operators = operators_twin_of(container)
+    started = await tenancy.sign_in.start_operator_sign_in(request())
+    session_id = operators.confirm_device(started.user_code, "root@example.test")
+    issued = await tenancy.sign_in.finish_operator_sign_in(
+        request(), started.device_code, OperatorRole.READ
+    )
+    await tenancy.authenticate_login(request(), issued.token)
+    payload, signature = operators.signed_event(
+        "session.revoked",
+        {"id": session_id, "user_id": operators.user("root@example.test").id},
+    )
+    body = body_of(operators.verify_delivery(payload, signature), "operator_identity")
+
+    assert await consumer_of(container).handle(await queued(container, body)) == "applied"
+    with pytest.raises(CredentialExpired):
+        await tenancy.authenticate_login(request(), issued.token)
+    assert await consumer_of(container).handle(await queued(container, body)) == "duplicate"

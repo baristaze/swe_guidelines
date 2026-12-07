@@ -56,21 +56,12 @@ def boot(settings: ApiSettings) -> None:
     _booted = True
 
 
-def totp_key(settings: ApiSettings) -> str | None:
-    key = settings.totp_encryption_key
-    return None if key is None else key.get_secret_value()
-
-
 def tenancy_options(settings: ApiSettings) -> TenancyOptions:
     return TenancyOptions(
         login_ttl=timedelta(seconds=settings.login_lifetime_seconds),
         auth_session_ttl=timedelta(seconds=settings.auth_session_lifetime_seconds),
         auth_session_idle_ttl=timedelta(seconds=settings.auth_session_idle_lifetime_seconds),
-        sign_in_free_failures=settings.sign_in_free_failures,
-        sign_in_delay_base=timedelta(seconds=settings.sign_in_delay_base_seconds),
-        sign_in_delay_cap=timedelta(seconds=settings.sign_in_delay_cap_seconds),
         operator_token_ttl=timedelta(seconds=settings.operator_token_max_lifetime_seconds),
-        totp_encryption_key=totp_key(settings),
         sign_in_redirect_uris=tuple(settings.sign_in_redirect_uris),
         sign_out_return_uris=tuple(settings.sign_out_return_uris),
         local_login_mint=settings.local_login_mint,
@@ -79,10 +70,7 @@ def tenancy_options(settings: ApiSettings) -> TenancyOptions:
 
 
 def operator_options(settings: ApiSettings) -> TenancyOperatorOptions:
-    return TenancyOperatorOptions(
-        operator_token_ttl=timedelta(seconds=settings.operator_token_max_lifetime_seconds),
-        totp_encryption_key=totp_key(settings),
-    )
+    return TenancyOperatorOptions()
 
 
 def rate_limit_options(settings: ApiSettings) -> RateLimitOptions:
@@ -216,11 +204,8 @@ class AppContainer:
         log.info("%s started with %s", self.settings.service_name, ", ".join(chosen))
         if not self.integrations.get_identity_provider().configured:
             log.warning("no identity provider: every sign-in through one answers 503")
-        if self.settings.totp_encryption_key is None:
-            log.warning(
-                "no TOTP encryption key: the operator plane refuses every enrolment "
-                "and every sign-in that presents a code"
-            )
+        if not self.integrations.get_operator_identity_provider().configured:
+            log.warning("no operators' identity project: every operator's sign-in answers 503")
 
     async def close(self) -> None:
         await self.integrations.close()

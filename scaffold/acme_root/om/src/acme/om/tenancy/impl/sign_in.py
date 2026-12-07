@@ -1,5 +1,7 @@
 import logging
 import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from uuid import UUID
 
@@ -11,7 +13,6 @@ from acme.integrations.exceptions import (
 )
 from acme.integrations.identity import (
     DeviceAuthorization,
-    IdentityProjectInterface,
     IdentityProviderInterface,
     OperatorIdentityProviderInterface,
     ProvidedOrganization,
@@ -147,21 +148,29 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
         return await self._signed_in(rctx, signed_in)
 
     async def start_device_sign_in(self, rctx: RequestContext) -> DeviceAuthorization:
-        return await _start_device(self._provider, rctx)
+        with _device_answers():
+            return await self._provider.start_device(deadline=rctx.deadline)
 
     async def finish_device_sign_in(self, rctx: RequestContext, device_code: str) -> IssuedLogin:
-        signed_in = await _finish_device(self._provider, rctx, device_code)
+        with _device_answers():
+            signed_in = await self._provider.authenticate_device(
+                device_code, deadline=rctx.deadline
+            )
         # A terminal has no browser to send to the provider's logout, so the
         # sign-in keeps no provider session.
         return await self._signed_in(rctx, signed_in.model_copy(update={"session_id": None}))
 
     async def start_operator_sign_in(self, rctx: RequestContext) -> DeviceAuthorization:
-        return await _start_device(self._operators, rctx)
+        with _device_answers():
+            return await self._operators.start_device(deadline=rctx.deadline)
 
     async def finish_operator_sign_in(
         self, rctx: RequestContext, device_code: str, operator_role: OperatorRole
     ) -> IssuedOperatorToken:
-        signed_in = await _finish_device(self._operators, rctx, device_code)
+        with _device_answers():
+            signed_in = await self._operators.authenticate_device(
+                device_code, deadline=rctx.deadline
+            )
         # By the operators' project's issuer and subject alone: a customer's
         # account that shares the address is another user of another project,
         # and links nothing here (ADR 0109).
@@ -639,26 +648,13 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             raise InvalidCredential("an operator token reaches the operator plane only")
 
 
-async def _start_device(
-    project: IdentityProjectInterface, rctx: RequestContext
-) -> DeviceAuthorization:
-    """A device sign-in started at one project of the provider."""
+@contextmanager
+def _device_answers() -> Iterator[None]:
+    """A device sign-in's provider answers, at either project, as the
+    manager's: not yet, too often, refused, or unavailable. A device code
+    another project issued is unknown to this one, and refused."""
     try:
-        return await project.start_device(deadline=rctx.deadline)
-    except ProviderUnavailable as error:
-        raise Unavailable(f"sign-in is not available: {error.message}") from None
-    except ProviderRefused as error:
-        raise SignInRefused(f"the sign-in was refused: {error.message}") from None
-
-
-async def _finish_device(
-    project: IdentityProjectInterface, rctx: RequestContext, device_code: str
-) -> ProvidedSignIn:
-    """The poll of a device sign-in at one project: the sign-in once the
-    person confirmed it. A device code another project issued is unknown to
-    this one, and refused."""
-    try:
-        return await project.authenticate_device(device_code, deadline=rctx.deadline)
+        yield
     except DeviceSlowDown:
         raise SignInSlowDown("asked too often; wait longer before asking again") from None
     except DevicePending:

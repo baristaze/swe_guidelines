@@ -47,6 +47,12 @@ variable "workos_client_id" {
   default     = "client_PRODUCTION_PLACEHOLDER"
 }
 
+variable "workos_operators_client_id" {
+  description = "The client id of Acme Operators, the WorkOS application operators of production sign in through, in the operators-production WorkOS environment; deployment/workos/environments.yaml names the same id. Not a secret. The default is a placeholder: set the real id here before the first deploy, and scripts/cloud_create.sh refuses to run while it is one."
+  type        = string
+  default     = "client_OPERATORS_PRODUCTION_PLACEHOLDER"
+}
+
 variable "cors_origins" {
   description = "Browser origins the API accepts besides the portal's, which is always allowed."
   type        = list(string)

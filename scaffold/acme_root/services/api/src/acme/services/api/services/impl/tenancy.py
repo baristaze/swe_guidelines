@@ -28,15 +28,16 @@ from acme.services.api.types.tenancy import (
     IssuedApiKeyView,
     IssuedAuthSessionView,
     IssuedLoginView,
+    IssuedOperatorTokenView,
     LogoutRequest,
     MembershipChoicePageView,
     MembershipChoiceView,
     MembershipPageView,
     MembershipView,
     MeView,
+    OperatorDeviceTokenRequest,
     OrgDeletedView,
     OrgView,
-    SecondFactorRequest,
     SignedOutView,
     SignInCallbackRequest,
     SignInStartRequest,
@@ -115,10 +116,22 @@ class TenancyServiceImpl(TenancyServiceInterface):
     ) -> IssuedLoginView:
         return login_view(await self._tenancy.sign_in.finish_device_sign_in(rctx, body.device_code))
 
-    async def verify_second_factor(
-        self, ictx: IdentityContext, body: SecondFactorRequest
-    ) -> IssuedLoginView:
-        return login_view(await self._tenancy.sign_in.verify_second_factor(ictx, body.totp_code))
+    async def start_operator_sign_in(self, rctx: RequestContext) -> DeviceSignInView:
+        started = await self._tenancy.sign_in.start_operator_sign_in(rctx)
+        return DeviceSignInView.model_validate(started, from_attributes=True)
+
+    async def finish_operator_sign_in(
+        self, rctx: RequestContext, body: OperatorDeviceTokenRequest
+    ) -> IssuedOperatorTokenView:
+        issued = await self._tenancy.sign_in.finish_operator_sign_in(
+            rctx, body.device_code, body.permission
+        )
+        return IssuedOperatorTokenView(
+            id=issued.id,
+            token=issued.token,
+            expires_at=issued.expires_at,
+            permission=issued.operator_role,
+        )
 
     async def exchange_auth_session(
         self, ictx: IdentityContext, body: ExchangeAuthSessionRequest

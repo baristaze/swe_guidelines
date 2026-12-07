@@ -10,7 +10,7 @@ from uuid import UUID
 
 import httpx
 import pytest
-from api_support import OWNER, enrol_operator, send_upload, sign_in_as
+from api_support import OWNER, send_upload, sign_in_as, signed_in_operator
 
 from acme.om.base import new_id, utcnow
 from acme.om.context import AppContext, AppType, OperatorRole, RequestContext
@@ -23,10 +23,9 @@ OPERATOR_LOG = "acme.om.tenancy.impl.operator"
 async def admit(
     client: httpx.AsyncClient, container: AppContainer, role: OperatorRole, email: str
 ) -> dict[str, str]:
-    """An operator's headers: the token the person's own sign-in, with a
-    second factor, minted with the whole of an entry of `role`."""
-    headers, _ = await enrol_operator(client, container, email, role)
-    return headers
+    """An operator's headers: the token the operators' sign-in answered
+    with the whole of an entry of `role`."""
+    return await signed_in_operator(client, container, email, role)
 
 
 @pytest.fixture
@@ -226,7 +225,8 @@ async def test_the_size_is_what_the_first_responder_reads(
     # The seeded tenant and the operator's own, and each owner's personal
     # org; the two owners, once in each.
     assert (body["tenants"], body["users"]) == (4, 4)
-    assert body["change_events_last_24h"] == 4
+    # The seeding's four, and the operator's grant.
+    assert body["change_events_last_24h"] == 5
     for moment in (body["since"], body["counted_at"]):
         assert moment.endswith("Z") or "+" in moment
 

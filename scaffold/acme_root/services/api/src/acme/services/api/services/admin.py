@@ -9,18 +9,13 @@ from acme.om.idempotency.types.attempt import Attempt
 from acme.services.api.types.change_events import OperatorChangeEventView
 from acme.services.api.types.tenancy import (
     AddMemberRequest,
-    ConfirmTotpRequest,
     CreateOrgRequest,
-    IssuedOperatorTokenView,
-    IssuedTotpSecretView,
-    MintOperatorTokenRequest,
     OperatorTokenPageView,
     OperatorTokenView,
     OperatorView,
     OrgPageView,
     OrgView,
     SystemSizeView,
-    TotpConfirmedView,
     UserPageView,
     UserView,
 )
@@ -35,19 +30,6 @@ class AdminServiceInterface(ABC):
 
     @abstractmethod
     async def me(self, admin: OperatorContext) -> OperatorView: ...
-
-    @abstractmethod
-    async def enrol_totp(self, admin: OperatorContext) -> IssuedTotpSecretView: ...
-
-    @abstractmethod
-    async def confirm_totp(
-        self, admin: OperatorContext, body: ConfirmTotpRequest
-    ) -> TotpConfirmedView: ...
-
-    @abstractmethod
-    async def mint_token(
-        self, admin: OperatorContext, body: MintOperatorTokenRequest
-    ) -> IssuedOperatorTokenView: ...
 
     @abstractmethod
     async def list_tokens(

@@ -149,7 +149,7 @@ placeholders="$(jq -r '
         (select(.project | unset) | "error_tracker.project"))
   ] | join(", ")' "$environments")"
 if grep -q '_PLACEHOLDER"' "$environment_root/variables.tf"; then
-  placeholders="${placeholders:+$placeholders, }workos_client_id in $environment_root/variables.tf"
+  placeholders="${placeholders:+$placeholders, }workos_client_id or workos_operators_client_id in $environment_root/variables.tf"
 fi
 if [ -n "$placeholders" ] && ! $dry_run; then
   refuse "placeholders left: $placeholders. Set the deployment's own values in $environments and $environment_root/variables.tf first (deployment/cloud/README.md)."
@@ -658,8 +658,8 @@ fi
 say "== 6. The operator's env file for $environment"
 # The operator's token is empty: no operator exists until the
 # grant-operator workflow has run, and a token is minted, never typed. The
-# file never holds a password, a TOTP secret, or the provisioner's write
-# token, which has a file of its own that `acme-ops token` writes.
+# file never holds a password or the provisioner's write token, which has a
+# file of its own that `acme-ops token` writes.
 api_url="https://$api_domain_name"
 ops_dir="$HOME/.config/acme/ops"
 ops_file="$ops_dir/$environment.env"
@@ -713,7 +713,7 @@ case "$environment" in
 esac
 cluster="acme-$environment"
 say "Written under $writer_profile, with AWS_ACCESS_KEY_ID and its siblings unset, one value at a time, read with read -rs so none is shown:"
-for secret in workos_api_key workos_webhook_secret sentry_dsn; do
+for secret in workos_api_key workos_webhook_secret workos_operators_api_key workos_operators_webhook_secret sentry_dsn; do
   say "  aws secretsmanager put-secret-value --profile $writer_profile --region $region --secret-id acme/$environment/$secret --secret-string \"\$VALUE\""
 done
 say "  WorkOS first: the grants below sign people up through it. workos_api_key is the Acme App application's API key (Applications, Acme App, API keys), never the environment's; the API refuses to start on another. The bootstrap proves the key, adds https://$app_domain_name/auth/callback to the application's redirects, and names the Redirects tab's checks (the default redirect, https://$app_domain_name/login as the initiate login URI):"
@@ -722,6 +722,11 @@ case "$environment" in
   production) say "    uv run acme-ops workos-bootstrap --environment production --apply   (WORKOS_PRODUCTION_API_KEY exported, read with read -rs)" ;;
 esac
 say "  workos_webhook_secret is the signing secret of the endpoint https://$api_domain_name/webhooks/identity, from its page under Webhooks in the WorkOS dashboard."
+say "  The operators sign in through Acme Operators, in a WorkOS environment of their own (operators-$environment). workos_operators_api_key is that application's API key, which the grant task alone holds; workos_operators_webhook_secret is the signing secret of the endpoint https://$api_domain_name/webhooks/identity/operators, made in that environment. The bootstrap proves the key and names that environment's checks (multi-factor required, the email code its one method, sign-up off):"
+case "$environment" in
+  staging) say "    uv run acme-ops workos-bootstrap --environment operators-staging   (WORKOS_OPERATORS_API_KEY exported, read with read -rs)" ;;
+  production) say "    uv run acme-ops workos-bootstrap --environment operators-production   (WORKOS_OPERATORS_PRODUCTION_API_KEY exported, read with read -rs)" ;;
+esac
 if [ -n "$tracker_url" ]; then
   say "  sentry_dsn is the DSN of the product's one project in the error tracker, the same value in every environment."
 else
@@ -740,7 +745,7 @@ esac
 say "== 8. The first operator, the provisioner, and the smoke identity, through the pipeline"
 say "Each identity signs up at https://$app_domain_name first, like any person. Then, on $grant_branch, one at a time: a run waits for the one before it, and GitHub keeps one waiting run per environment, so a dispatch made while another waits cancels that one:"
 say "  gh workflow run grant-operator.yml --ref $grant_branch -f environment=$environment -f email=<operator> -f permission=read"
-say "    The operator enrols the second factor at the operator plane's first sign-in, then runs, in their own terminal:"
+say "    The grant creates the operator in Acme Operators. They sign in through it, in their own terminal, with the email code at every sign-in:"
 say "    uv run acme-ops token --env $environment --identity operator"
 say "  gh workflow run grant-operator.yml ... -f email=<provisioner> -f permission=write -f mint_token=provisioner"
 case "$environment" in

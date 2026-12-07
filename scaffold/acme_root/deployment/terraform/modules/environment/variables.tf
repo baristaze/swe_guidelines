@@ -42,6 +42,11 @@ variable "workos_client_id" {
   type        = string
 }
 
+variable "workos_operators_client_id" {
+  description = "The client id of Acme Operators, the WorkOS application operators of this environment sign in through, in an environment of its own beside the customers' (ADR 0109). Not a secret; its API key is the grant task's alone (ACME_WORKOS_OPERATORS_API_KEY, from the secrets module)."
+  type        = string
+}
+
 variable "flags_backend" {
   description = "Where the feature flags' rules come from, passed to every process as ACME_FLAGS_BACKEND: launchdarkly, once its SDK key is in the secret store (docs/runbooks/providers/launchdarkly.md), or none, where every flag reads the default its declaration gives. The memory backend is local only, and a deployed process refuses it."
   type        = string

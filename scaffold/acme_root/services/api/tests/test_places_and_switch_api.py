@@ -6,7 +6,14 @@ from uuid import UUID
 
 import httpx
 import pytest
-from api_support import OWNER, callback_body, enrolled_sign_in, seed_request, sign_in_as
+from api_support import (
+    OWNER,
+    callback_body,
+    granted_operator,
+    login_token,
+    seed_request,
+    sign_in_as,
+)
 
 from acme.om.context import OperatorRole, Role
 from acme.services.api.container import AppContainer
@@ -143,20 +150,18 @@ async def test_a_session_never_admits_an_operator(
 ) -> None:
     """A portal session proves the identity, and the identity is on the
     operator allowlist; the operator plane still refuses a tenant's
-    credential, even one exchanged from a sign-in with a second factor. The
-    exchange ends that sign-in, so it mints no token after: an operator who
-    enters a tenant signs in again for the plane."""
-    signed_in, _ = await enrolled_sign_in(
-        client, container, "root@example.test", OperatorRole.WRITE
-    )
+    credential, and the sign-in it was exchanged from: an operator's way on
+    is the operators' own sign-in."""
+    await granted_operator(container, "root@example.test", OperatorRole.WRITE)
+    signed_in = bearer(await login_token(client, container, "root@example.test"))
     orgs = await client.get("/v1/auth/memberships", headers=signed_in)
     ops = next(m["org"]["id"] for m in orgs.json()["items"] if m["org"]["kind"] == "team")
+    refused = await client.get("/v1/admin/orgs", headers=signed_in)
+    assert refused.status_code == 401, refused.text
     session = await client.post("/v1/auth/sessions", headers=signed_in, json={"org_id": ops})
     assert session.status_code == 200, session.text
     refused = await client.get("/v1/admin/orgs", headers=bearer(session.json()["token"]))
     assert refused.status_code == 401, refused.text
-    used = await client.post("/v1/admin/me/tokens", headers=signed_in, json={"permission": "read"})
-    assert used.status_code == 401, used.text
 
 
 # A team org of one's own.

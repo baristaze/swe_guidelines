@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import Field
 
 from acme.om.context import CredentialKind, OperatorRole, Permission, Role
-from acme.om.tenancy.rules import MAX_API_KEY_TTL, MAX_OPERATOR_TOKEN_TTL
+from acme.om.tenancy.rules import MAX_API_KEY_TTL
 from acme.om.tenancy.types.invitation import InvitationState
 from acme.om.tenancy.types.org import OrgKind
 from acme.services.api.types.common import RequestBody, View
@@ -137,15 +137,6 @@ class DeviceTokenRequest(RequestBody):
     `sign_in_refused` when they declined or it expired."""
 
     device_code: str = Field(min_length=1, max_length=500)
-
-
-class SecondFactorRequest(RequestBody):
-    """The code from an authenticator, presented with a sign-in credential.
-    The answer is a new sign-in that records the verified code, which the
-    operator plane asks of an enrolled operator. A code used once is
-    refused."""
-
-    totp_code: str = Field(min_length=6, max_length=6)
 
 
 class CreateTeamOrgRequest(RequestBody):
@@ -430,45 +421,26 @@ class SystemSizeView(View):
     counted_at: datetime
 
 
-class IssuedTotpSecretView(View):
-    """A freshly minted TOTP secret, once, as the `otpauth://` URI an
-    authenticator app reads. A replay carries none."""
+class OperatorDeviceTokenRequest(RequestBody):
+    """The device code the operators' sign-in started with, and the one
+    permission the token is to carry, never wider than the caller's entry
+    (`write` implies `read`). The answer is the operator token once the
+    person confirmed the sign-in at the operators' identity-provider
+    project, which asks its second factor there; before that, 400
+    `sign_in_pending` (or `sign_in_slow_down`: ask less often), and 401
+    `sign_in_refused` when they declined, it expired, or the code is not
+    the operators' project's."""
 
-    secret_fields = frozenset({"otpauth_uri"})
-
-    otpauth_uri: str | None
-
-
-class ConfirmTotpRequest(RequestBody):
-    """The first code from the authenticator, which confirms the secret."""
-
-    totp_code: str = Field(min_length=6, max_length=6)
-
-
-class TotpConfirmedView(View):
-    """The second factor is enrolled: from now on the operator plane admits
-    this identity only on a sign-in that verified a code, so the next
-    request signs in again with one."""
-
-    identity_id: UUID
-    confirmed_at: datetime
-
-
-class MintOperatorTokenRequest(RequestBody):
-    """One permission, never wider than the caller's entry (`write` implies
-    `read`), and a lifetime of at most an hour, an hour when absent."""
-
+    device_code: str = Field(min_length=1, max_length=500)
     permission: OperatorRole
-    expires_in: int | None = Field(
-        default=None, ge=1, le=int(MAX_OPERATOR_TOKEN_TTL.total_seconds())
-    )
 
 
 class IssuedOperatorTokenView(View):
     """The token in the clear, on this answer only; `id` names it afterwards,
-    in the list and the revoke, and is no secret. The mint ends the sign-in
-    it was given, so a client that lost this answer signs in again for
-    another token and revokes the lost one by its id from the list."""
+    in the list and the revoke, and is no secret. It lives an hour at most.
+    The poll that answered it used the device code up, so a client that lost
+    this answer signs in again for another token and revokes the lost one by
+    its id from the list."""
 
     secret_fields = frozenset({"token"})
 

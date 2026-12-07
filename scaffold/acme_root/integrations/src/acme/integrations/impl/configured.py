@@ -104,6 +104,19 @@ def absent_integrations() -> IntegrationsInterface:
     return IntegrationsOverImpl(IdentityProviderAbsentImpl())
 
 
+def operators_only(
+    settings: IntegrationsSettings, environment: str, deployed: bool
+) -> IntegrationsInterface:
+    """The root of the grant job, which signs nobody in and creates each
+    operator in the operators' project: that project alone, with its key,
+    and the customers' absent."""
+    refuse_unsafe(settings, environment, deployed)
+    return IntegrationsOverImpl(
+        IdentityProviderAbsentImpl("the grant job signs nobody in"),
+        operator_identity_provider_for(settings),
+    )
+
+
 class IntegrationsConfiguredImpl(IntegrationsOverImpl):
     def __init__(self, settings: IntegrationsSettings, environment: str, deployed: bool) -> None:
         refuse_unsafe(settings, environment, deployed)

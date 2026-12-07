@@ -63,12 +63,20 @@ def signing(container: WorkerContainer) -> TenancyManagerInterface:
         container.infra.get_cache(CacheScope.REALTIME_TICKET),
         TenancyOptions(),
         identity_provider=container.identity_provider,
+        operator_identity_provider=container.operator_identity_provider,
     )
 
 
 def twin_of(container: WorkerContainer) -> IdentityProviderTwinImpl:
     """The identity provider's twin the test container holds."""
     provider = container.identity_provider
+    assert isinstance(provider, IdentityProviderTwinImpl), "this container has no twin"
+    return provider
+
+
+def operators_twin_of(container: WorkerContainer) -> IdentityProviderTwinImpl:
+    """The operators' project's twin the test container holds."""
+    provider = container.operator_identity_provider
     assert isinstance(provider, IdentityProviderTwinImpl), "this container has no twin"
     return provider
 

@@ -3,7 +3,8 @@ routes. The API verifies each delivery at the edge and queues it on
 `Queues.WEBHOOKS` as `{"idempotency_key", "provider", "delivery"}`. The
 consumer receives it, hands the delivery to the provider it names, finds
 the org the delivery names, and applies it under that org's service
-context.
+context. A provider whose deliveries name no org, the operators' identity
+project, applies them at the system scope instead.
 
 Every delivery is applied once: what it writes takes an id derived from the
 delivery's key, so a copy the queue hands over again changes nothing. A
@@ -63,6 +64,23 @@ class DeliveryProviderInterface[D](ABC):
         ...
 
 
+class SystemDeliveryProviderInterface[D](ABC):
+    """One provider's deliveries that name no org: what they change is the
+    system's, so they are applied at the system scope, not under an org."""
+
+    @abstractmethod
+    def read(self, delivery: object) -> D:
+        """The delivery the message carries; ValueError when it is not one."""
+        ...
+
+    @abstractmethod
+    async def apply(self, rctx: RequestContext, delivery: D) -> bool:
+        """Applies the delivery. True when this call changed something,
+        False when it changed nothing: a copy applied before, or an event
+        that changes nothing here."""
+        ...
+
+
 class IdentityDeliveriesImpl(DeliveryProviderInterface[ProvidedDelivery]):
     """The identity provider's events: each is an audit entry in the org's
     stream, under an id derived from the delivery's key and the time the
@@ -98,6 +116,23 @@ class IdentityDeliveriesImpl(DeliveryProviderInterface[ProvidedDelivery]):
         return stored.request_id == ctx.request_id
 
 
+class OperatorIdentityDeliveriesImpl(SystemDeliveryProviderInterface[ProvidedDelivery]):
+    """The operators' identity project's events (ADR 0109), whose signature
+    the API checked under that project's own secret: a revoked session ends
+    the operator token it minted, a deleted user every operator token of the
+    identity linked to it. Ending a token again ends nothing, so a copy is
+    applied once."""
+
+    def __init__(self, tenancy: TenancyManagerInterface) -> None:
+        self._tenancy = tenancy
+
+    def read(self, delivery: object) -> ProvidedDelivery:
+        return ProvidedDelivery.model_validate(delivery)
+
+    async def apply(self, rctx: RequestContext, delivery: ProvidedDelivery) -> bool:
+        return await self._tenancy.end_operator_tokens(rctx, delivery) > 0
+
+
 class DeliveryOptions(OmBase):
     worker_id: str
     batch: int = 10
@@ -121,7 +156,9 @@ class DeliveryConsumer:
         *,
         queues: QueuesInterface,
         tenancy: TenancyManagerInterface,
-        providers: Mapping[str, DeliveryProviderInterface[Any]],
+        providers: Mapping[
+            str, DeliveryProviderInterface[Any] | SystemDeliveryProviderInterface[Any]
+        ],
         options: DeliveryOptions,
         jitter: Draw = random.random,
     ) -> None:
@@ -221,6 +258,9 @@ class DeliveryConsumer:
         except ValueError:
             log.error("message %s is not a %s delivery; dropped", message.id, name)
             return "malformed"
+        if isinstance(provider, SystemDeliveryProviderInterface):
+            applied = await provider.apply(rctx, delivery)
+            return "applied" if applied else "duplicate"
         org_id = await provider.org_of(rctx, delivery)
         if org_id is None:
             log.warning("%s delivery %s names no org; dropped", name, message.id)

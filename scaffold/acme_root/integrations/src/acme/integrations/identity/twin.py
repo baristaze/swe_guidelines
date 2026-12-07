@@ -26,6 +26,7 @@ import hashlib
 import itertools
 import json
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode
@@ -425,14 +426,14 @@ class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProvid
                     del self.invitations[invitation_id]
 
     def signed_event(
-        self, event_type: str, data: dict[str, object], event_id: str | None = None
+        self, event_type: str, data: Mapping[str, object], event_id: str | None = None
     ) -> tuple[bytes, str]:
         """An event as the provider would deliver it: the body, and the
         signature header over it. The same `event_id` is the same delivery."""
         event = {
             "id": event_id or f"event_{next(self._counter)}",
             "event": event_type,
-            "data": data,
+            "data": dict(data),
             "created_at": self._clock.now(UTC).isoformat(),
         }
         payload = json.dumps(event).encode()

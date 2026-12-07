@@ -6,13 +6,15 @@
   nobody knew is signed up by it, with their personal org
   (`/v1/auth/sign-in`, `/v1/auth/callback`). Start and finish a device
   sign-in for the command line (`/v1/auth/device`,
-  `/v1/auth/device/token`). Confirm an operator's second factor on a
-  sign-in (`/v1/auth/second-factor`). List my places; exchange the login,
-  once, or switch an auth session, for an auth session in one org; sign
-  out (`/v1/auth/memberships`, `/v1/auth/sessions`, `/v1/auth/logout`).
-  The sign-out ends the credential presented, whichever a person holds:
-  an auth session, a login (with or without its second factor), or an
-  operator token; an API key has none and is `401`. It takes an optional
+  `/v1/auth/device/token`). Start and finish an operator's device sign-in
+  at the operators' own identity-provider project, whose poll answers an
+  operator token (`/v1/auth/operator/device`,
+  `/v1/auth/operator/device/token`, ADR 0109). List my places; exchange
+  the login, once, or switch an auth session, for an auth session in one
+  org; sign out (`/v1/auth/memberships`, `/v1/auth/sessions`,
+  `/v1/auth/logout`). The sign-out ends the credential presented,
+  whichever a person holds: an auth session, a login, or an operator
+  token; an API key has none and is `401`. It takes an optional
   `return_to`, one of this environment's `ACME_SIGN_OUT_RETURN_URIS`, and
   answers the row it ended with `provider_logout_url`: WorkOS's logout
   for the AuthKit session the sign-in left in the browser, or null when
@@ -51,7 +53,8 @@
   shows, under an entity tag, so a client that asks again with it is
   answered `304` until a value changes (`/v1/flags`).
 - **The identity provider's deliveries.** Outside `/v1`, since their
-  shape is the provider's (`routers/webhooks.py`, `/webhooks/identity`).
+  shape is the provider's (`routers/webhooks.py`, `/webhooks/identity`,
+  and the operators' project's at `/webhooks/identity/operators`).
 - **The operator plane.** For an identity on the operator allowlist,
   across every org: create an org with its owner, add a member, read an
   org and its members, list every org a page at a time, delete a team org
@@ -69,16 +72,13 @@
   one; the manager decides, and a refusal is the same `not_authorized` a
   viewer's write gets. The creating routes run under the operator's
   idempotency record, keyed like every other creating route. Every read
-  and write takes an operator token (`OperatorCtx`), which refuses a
-  sign-in `operator_token_required`. An operator enrols the second factor
-  once, at the first sign-in to the plane, and until then only the two
-  enrolment routes answer (`EnrollingOperatorCtx`, `/v1/admin/me/totp`,
-  `/v1/admin/me/totp/confirm`). A sign-in that verified a TOTP code mints
-  one operator token, one permission and an hour at most, and ends in that
-  mint (`MintingOperatorCtx`, `POST /v1/admin/me/tokens`). An operator
-  lists their own live tokens and revokes one by its id, refused from its
-  next request; another operator's is `404` (`GET /v1/admin/me/tokens`,
-  `DELETE /v1/admin/me/tokens/{token_id}`, ADR 0068).
+  and write takes an operator token (`OperatorCtx`): a sign-in, an auth
+  session, or an API key is `401 not_authenticated`. A person's token
+  comes from the operators' device sign-in, one permission and an hour at
+  most. An operator lists their own live tokens and revokes one by its
+  id, refused from its next request; another operator's is `404`
+  (`GET /v1/admin/me/tokens`, `DELETE /v1/admin/me/tokens/{token_id}`,
+  ADR 0068).
 
 Every function is one call into the tenancy service, or, on the operator
 plane, the operator service."""
@@ -87,7 +87,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 
-from acme.services.api.gateway.admin import EnrollingOperatorCtx, MintingOperatorCtx, OperatorCtx
+from acme.services.api.gateway.admin import OperatorCtx
 from acme.services.api.gateway.auth import Ctx, Identity, Rctx
 from acme.services.api.gateway.idempotency import Idem, OperatorIdem
 from acme.services.api.gateway.ratelimit import rate_limited
@@ -101,7 +101,6 @@ from acme.services.api.types.tenancy import (
     ApiKeyPageView,
     ApiKeyView,
     AuthSessionView,
-    ConfirmTotpRequest,
     CreateOrgRequest,
     CreateTeamOrgRequest,
     DeleteAccountRequest,
@@ -118,21 +117,19 @@ from acme.services.api.types.tenancy import (
     IssuedAuthSessionView,
     IssuedLoginView,
     IssuedOperatorTokenView,
-    IssuedTotpSecretView,
     LogoutRequest,
     MembershipChoicePageView,
     MembershipChoiceView,
     MembershipPageView,
     MembershipView,
     MeView,
-    MintOperatorTokenRequest,
+    OperatorDeviceTokenRequest,
     OperatorTokenPageView,
     OperatorTokenView,
     OperatorView,
     OrgDeletedView,
     OrgPageView,
     OrgView,
-    SecondFactorRequest,
     SignedOutView,
     SignInCallbackRequest,
     SignInStartRequest,
@@ -140,7 +137,6 @@ from acme.services.api.types.tenancy import (
     SsoLinkRequest,
     SsoLinkView,
     SystemSizeView,
-    TotpConfirmedView,
     UpdateIdentityRequest,
     UpdateMembershipRequest,
     UpdateMeRequest,
@@ -184,13 +180,31 @@ async def finish_device_sign_in(
     return await tenancy.finish_device_sign_in(rctx, body)
 
 
+# The operators' sign-in: a device sign-in at their own identity-provider
+# project, which asks its second factor there. The poll that finds it
+# confirmed answers the operator token, so no step of the app's own stands
+# between, and it uses the device code up: like a sign-in, it carries no
+# Idempotency-Key (ADR 0109).
 @router.post(
-    "/auth/second-factor", response_model=IssuedLoginView, dependencies=[rate_limited("login")]
+    "/auth/operator/device", response_model=DeviceSignInView, dependencies=[rate_limited("login")]
 )
-async def verify_second_factor(
-    identity: Identity, tenancy: TenancyService, body: SecondFactorRequest
-) -> IssuedLoginView:
-    return await tenancy.verify_second_factor(identity, body)
+async def start_operator_sign_in(rctx: Rctx, tenancy: TenancyService) -> DeviceSignInView:
+    return await tenancy.start_operator_sign_in(rctx)
+
+
+@router.post(
+    "/auth/operator/device/token",
+    response_model=IssuedOperatorTokenView,
+    dependencies=[rate_limited("login")],
+)
+async def finish_operator_sign_in(
+    rctx: Rctx, tenancy: TenancyService, body: OperatorDeviceTokenRequest
+) -> IssuedOperatorTokenView:
+    """The operator token, one permission and an hour at most, once the
+    person confirmed the sign-in; `403 not_an_operator` when the user the
+    operators' project answered is linked to no allowlisted identity, and
+    `403 not_authorized` for a permission wider than the entry."""
+    return await tenancy.finish_operator_sign_in(rctx, body)
 
 
 # A sign-in is exchanged once: the exchange ends it in the write that makes
@@ -409,40 +423,6 @@ async def operator_me(admin: OperatorCtx, service: AdminService) -> OperatorView
     """Who the plane admitted and what the entry grants; the check a skill
     makes before its first read."""
     return await service.me(admin)
-
-
-@operator.post("/me/totp", response_model=IssuedTotpSecretView)
-async def enrol_totp(admin: EnrollingOperatorCtx, service: AdminService) -> IssuedTotpSecretView:
-    """Mints the operator's TOTP secret and answers it once, as the
-    `otpauth://` URI an authenticator app reads. It creates no row, and a
-    retry is safe: minting again replaces a secret that was never confirmed,
-    so it takes no Idempotency-Key. Refused once one is confirmed."""
-    return await service.enrol_totp(admin)
-
-
-@operator.post("/me/totp/confirm", response_model=TotpConfirmedView)
-async def confirm_totp(
-    admin: EnrollingOperatorCtx, service: AdminService, body: ConfirmTotpRequest
-) -> TotpConfirmedView:
-    """The first code confirms the secret. From then on the plane admits
-    this identity only on a sign-in that verified a code."""
-    return await service.confirm_totp(admin, body)
-
-
-# The mint exchanges the sign-in: it ends in the write that lands the token,
-# so the sign-in is the mint's key, and the route carries no Idempotency-Key
-# and answers 200, as the exchange of a sign-in for a session does (ADR 0037,
-# ADR 0068). A retry after a lost answer is refused and the person signs in
-# again.
-@operator.post("/me/tokens", response_model=IssuedOperatorTokenView)
-async def mint_token(
-    admin: MintingOperatorCtx, service: AdminService, body: MintOperatorTokenRequest
-) -> IssuedOperatorTokenView:
-    """An operator token: one permission, never wider than the caller's
-    entry, an hour at most. Minted only from a sign-in that verified a second
-    factor, which it ends, so a token never mints a token and a sign-in
-    mints one."""
-    return await service.mint_token(admin, body)
 
 
 @operator.get("/me/tokens", response_model=OperatorTokenPageView)

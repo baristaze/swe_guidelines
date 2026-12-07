@@ -30,7 +30,7 @@ from acme.infra.deadline import PASSED
 from acme.infra.exceptions import BackendUnreachable
 from acme.infra.queues import QueuesInterface
 from acme.infra.secrets import SecretsInterface
-from acme.integrations.identity import IdentityProviderInterface
+from acme.integrations.identity import IdentityProviderInterface, OperatorIdentityProviderInterface
 from acme.integrations.identity.workos import CREDENTIAL_CHECK_CODE, IdentityProviderWorkOSImpl
 from acme.integrations.impl.configured import IntegrationsOverImpl
 from acme.services.api.app import create_app
@@ -265,6 +265,7 @@ async def test_an_upload_whose_store_did_not_answer_in_time_is_unavailable(
 
 DEADLINED: tuple[type, ...] = (
     IdentityProviderInterface,
+    OperatorIdentityProviderInterface,
     SecretsInterface,
     BucketsInterface,
     QueuesInterface,
@@ -283,11 +284,13 @@ def repository_root() -> Path:
 
 
 def deadlined_methods() -> dict[str, set[str]]:
-    """For each door, by its name, the calls that take a deadline."""
+    """For each door, by its name, the calls that take a deadline, its own
+    and those it shares with a base: both identity projects' device calls."""
     return {
         door.__name__: {
             name
-            for name, member in vars(door).items()
+            for base in door.__mro__
+            for name, member in vars(base).items()
             if inspect.iscoroutinefunction(member)
             and "deadline" in inspect.signature(member, annotation_format=Format.STRING).parameters
         }
@@ -361,6 +364,8 @@ def test_every_call_a_manager_makes_to_a_provider_or_aws_is_handed_its_deadline(
         "IdentityProviderInterface.authenticate_code",
         "IdentityProviderInterface.start_device",
         "IdentityProviderInterface.authenticate_device",
+        "OperatorIdentityProviderInterface.start_device",
+        "OperatorIdentityProviderInterface.authenticate_device",
         "IdentityProviderInterface.get_organization",
         "IdentityProviderInterface.accepted_invitation",
         "IdentityProviderInterface.ensure_organization",
