@@ -28,7 +28,7 @@ from acme.workers.maintenance.settings import MaintenanceSettings
 
 log = logging.getLogger(__name__)
 
-MEDIA_PURGE_BATCH = 100
+MEDIA_PURGE_BATCH = MediaOptions().purge_batch
 """Files one media purge erases. Each is an object deleted from the store, one
 request apiece, before its row, so the batch is smaller than the rows'."""
 

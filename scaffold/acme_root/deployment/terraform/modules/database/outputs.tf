@@ -6,6 +6,12 @@ output "port" {
   value = aws_db_instance.this.port
 }
 
+# How long the backups hold what was deleted: the API tells it to a person
+# about to delete an org or an account.
+output "backup_retention_days" {
+  value = aws_db_instance.this.backup_retention_period
+}
+
 output "db_name" {
   value = aws_db_instance.this.db_name
 }

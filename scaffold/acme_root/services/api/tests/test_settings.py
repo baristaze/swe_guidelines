@@ -76,6 +76,7 @@ LOCAL_DEFAULT_SERVES_THE_CLOUD = {
     "operator_token_max_lifetime_seconds": "an hour, the guideline's bound, everywhere",
     "local_login_mint": "off everywhere but the local mint, and refused outside local and test",
     "invitation_lifetime_days": "the local lifetime is the lifetime",
+    "tenancy_retention_days": "one retention everywhere, the worker's too",
     "workos_base_url": "the hosted API everywhere",
     "workos_timeout_seconds": "the local default is the tuning",
     "realtime_send_buffer_size": "the local size is the size",

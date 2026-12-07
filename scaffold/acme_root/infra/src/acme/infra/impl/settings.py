@@ -3,11 +3,12 @@ here and nowhere else, and this is the only module below the container
 that reads the environment."""
 
 import os
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENVIRONMENTS = frozenset({"local", "test", "dev", "staging", "production"})
@@ -20,6 +21,27 @@ SECRET_ENV_PREFIX = "ACME_SECRET_"
 
 ENV_FILE = ".env"
 """The dotenv file every settings object in the repository reads."""
+
+SECOND = timedelta(seconds=1)
+HOUR = timedelta(hours=1)
+DAY = timedelta(days=1)
+
+
+def option_default(options: type[BaseModel], field: str, unit: timedelta | None = None) -> int:
+    """The default an options class gives `field`, for the setting that
+    overrides it. The options class is that number's one home, and the
+    setting reads it there instead of writing it again. A count is taken as
+    it is, a duration in whole `unit`s, and none (no cap, no retention) as
+    0, the way a setting says none. A duration that is not a whole number
+    of units is refused at import, so a setting never rounds its default."""
+    value = options.model_fields[field].default
+    if value is None:
+        return 0
+    if isinstance(value, timedelta) and unit is not None and not value % unit:
+        return value // unit
+    if isinstance(value, int) and not isinstance(value, bool) and unit is None:
+        return value
+    raise ValueError(f"{options.__name__}.{field} is {value!r}: not a count, or not whole {unit}s")
 
 
 def secret_overrides_from_environment() -> dict[str, str]:

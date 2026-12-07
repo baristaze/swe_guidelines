@@ -411,6 +411,9 @@ module "api" {
     ACME_CORS_ORIGINS = jsonencode(concat(["https://${var.app_domain_name}"], var.cors_origins))
     # The edge serves the API and liveness; the interactive docs are local.
     ACME_INTERACTIVE_DOCS = "false"
+    # What the API tells a person about to delete: the backups hold it this
+    # long, as the database module keeps them.
+    ACME_BACKUP_RETENTION_DAYS = tostring(module.database.backup_retention_days)
     # The load balancer lives in the VPC, so its X-Forwarded-For names the
     # client, or, for a request through the portal's distribution, the edge;
     # the edge secret then names the client one hop further in.

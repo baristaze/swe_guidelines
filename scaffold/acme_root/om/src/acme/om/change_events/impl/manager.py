@@ -13,7 +13,7 @@ from acme.om.tenancy import TenancyManagerInterface
 
 class ChangeEventsOptions(OmBase):
     max_limit: int = 500
-    retention: timedelta | None = None
+    retention: timedelta | None = timedelta(days=90)
     """How long a living tenant's events are kept. None keeps every one, and
     the sweep never moves the floor (ADR 0040)."""
     purge_batch: int = Field(default=1000, gt=0)

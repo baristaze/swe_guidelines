@@ -25,6 +25,7 @@ from acme.services.api.services.impl.media import MediaServiceImpl
 from acme.services.api.services.impl.realtime import RealtimeServiceImpl
 from acme.services.api.services.impl.tenancy import TenancyServiceImpl
 from acme.services.api.services.impl.webhooks import WebhooksServiceImpl
+from acme.services.api.types.tenancy import RetentionView
 
 
 class ServicesImpl(ServicesInterface):
@@ -82,6 +83,7 @@ def build_services(
     infra: InfraInterface,
     integrations: IntegrationsInterface,
     head_max_age: timedelta,
+    retention: RetentionView,
 ) -> ServicesInterface:
     """In-process impls only: a Python caller outside the process reaches the
     same services through the typed client under `clients/python`."""
@@ -94,7 +96,7 @@ def build_services(
         realtime=RealtimeServiceImpl(
             managers.tenancy, managers.change_events, infra.get_topics(), head_max_age
         ),
-        tenancy=TenancyServiceImpl(managers.tenancy),
+        tenancy=TenancyServiceImpl(managers.tenancy, retention),
         webhooks=WebhooksServiceImpl(
             integrations.get_identity_provider(),
             integrations.get_operator_identity_provider(),
