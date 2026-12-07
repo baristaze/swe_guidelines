@@ -387,7 +387,8 @@ MANAGER_IMPL = re.compile(r"Manager\w*Impl$")
 @rule(
     "CON-07",
     coverage="partial",
-    summary="No manager impl constructor takes a loose number or duration.",
+    summary="No manager impl constructor takes a loose number or duration; "
+    "no setting repeats the default of the options field it fills.",
 )
 def tunables_arrive_as_options(project: Project) -> Iterator[Violation]:
     """No parameter of a manager impl's constructor is annotated `int`,
@@ -396,9 +397,25 @@ def tunables_arrive_as_options(project: Project) -> Iterator[Violation]:
     `<Ns>ManagerImpl` (`OrderManagerImpl`; a manager carries one impl,
     since the twin below it is what runs without technology) or one
     that subclasses a `*ManagerInterface`. An infra impl named for its
-    technology (`SecretsAwsSecretsManagerImpl`) is none. Whether a module constant differs
-    between deployments, and whether the options object is frozen, is
-    judged."""
+    technology (`SecretsAwsSecretsManagerImpl`) is none.
+
+    No field of a settings class (`*Settings`, or one that subclasses
+    `BaseSettings`) has a numeric literal for its default when a
+    construction of an options object (a call of a `*Options` class)
+    passes it to a field that declares a default of its own: the options
+    class is that number's one home, and the setting reads it there.
+    The setting is the one read as `settings.<field>` or
+    `<x>.settings.<field>` in the keyword's value, directly or through
+    a local name assigned from one. A field the options class declares
+    with no default (a budget the settings alone hold) leaves the
+    setting's literal its one home. Whether a module constant differs
+    between deployments, whether the options object is frozen, and a
+    default reached through a constant are judged."""
+    yield from loose_tunables(project)
+    yield from repeated_option_defaults(project)
+
+
+def loose_tunables(project: Project) -> Iterator[Violation]:
     om = project.sub("om")
     for file, cls in classes_named(project, ""):
         named = MANAGER_IMPL.search(cls.name) and is_under(file.module, om)
@@ -414,6 +431,99 @@ def tunables_arrive_as_options(project: Project) -> Iterator[Violation]:
                     arg,
                     f"{cls.name}.__init__ takes `{arg.arg}: {loose[0]}`; tunables arrive as a frozen options object",
                 )
+
+
+def settings_reads(node: ast.AST, local: dict[str, set[str]]) -> set[str]:
+    """The settings fields an expression reads: `settings.<field>` or
+    `<x>.settings.<field>`, or a local name assigned from such a read."""
+    out: set[str] = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Attribute) and (
+            (isinstance(sub.value, ast.Name) and sub.value.id == "settings")
+            or (isinstance(sub.value, ast.Attribute) and sub.value.attr == "settings")
+        ):
+            out.add(sub.attr)
+        elif isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+            out |= local.get(sub.id, set())
+    return out
+
+
+def fed_settings(project: Project) -> dict[str, set[tuple[str, str]]]:
+    """Each settings field an options construction takes, with every
+    `(options class, field)` it fills."""
+    fed: dict[str, set[tuple[str, str]]] = {}
+    for _file, tree in project.trees():
+        scopes: list[tuple[ast.AST, list[ast.stmt]]] = [(tree, tree.body)]
+        scopes += [
+            (fn, [n for n in ast.walk(fn) if isinstance(n, ast.stmt)])
+            for fn in nodes(tree)
+            if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef)
+        ]
+        for scope, statements in scopes:
+            local: dict[str, set[str]] = {}
+            for stmt in statements:
+                if isinstance(stmt, ast.Assign) and (read := settings_reads(stmt.value, {})):
+                    local.update((t.id, read) for t in stmt.targets if isinstance(t, ast.Name))
+            for call in calls(scope):
+                name = called_name(call)
+                if not name or not name.endswith("Options"):
+                    continue
+                for kw in call.keywords:
+                    for field in settings_reads(kw.value, local) if kw.arg else ():
+                        fed.setdefault(field, set()).add((name, kw.arg or ""))
+    return fed
+
+
+def declares_a_default(value: ast.expr | None) -> bool:
+    """Whether a field's right-hand side gives it a default: anything but
+    nothing, or a `Field(...)` with neither `default` nor `default_factory`
+    nor a positional default other than `...`."""
+    if value is None:
+        return False
+    if isinstance(value, ast.Call) and called_name(value) == "Field":
+        given = {k.arg for k in value.keywords} & {"default", "default_factory"}
+        positional = value.args and not (isinstance(value.args[0], ast.Constant) and value.args[0].value is Ellipsis)
+        return bool(given or positional)
+    return True
+
+
+def literal_default(value: ast.expr | None) -> ast.Constant | None:
+    """The numeric literal a field's right-hand side defaults to, bare or as
+    `Field(default=...)`, if it is one."""
+    if isinstance(value, ast.Call) and called_name(value) == "Field":
+        value = next((k.value for k in value.keywords if k.arg == "default"), value.args[0] if value.args else None)
+    if isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.USub):
+        value = value.operand
+    if isinstance(value, ast.Constant) and isinstance(value.value, int | float) and not isinstance(value.value, bool):
+        return value
+    return None
+
+
+def repeated_option_defaults(project: Project) -> Iterator[Violation]:
+    held = {
+        (cls.name, stmt.target.id)
+        for _file, cls in classes_named(project, "Options")
+        for stmt in cls.body
+        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and declares_a_default(stmt.value)
+    }
+    fed = fed_settings(project)
+    for file, tree in project.trees():
+        for cls in classes(tree):
+            if not (cls.name.endswith("Settings") or "BaseSettings" in project.bases(cls)):
+                continue
+            for stmt in cls.body:
+                if not (isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)):
+                    continue
+                filled = sorted(fed.get(stmt.target.id, set()) & held)
+                literal = literal_default(stmt.value) if filled else None
+                if literal is not None:
+                    options, field = filled[0]
+                    yield Violation.at(
+                        file.rel,
+                        stmt,
+                        f"{cls.name}.{stmt.target.id} defaults to {literal.value!r}, and {options}.{field} holds "
+                        "that default; the setting reads it from the options class",
+                    )
 
 
 # --- CON-08
