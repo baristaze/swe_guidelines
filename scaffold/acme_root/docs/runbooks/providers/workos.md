@@ -119,14 +119,18 @@ device sign-in alone, so the application holds no redirect.
    method, with passwords, single sign-on, and every OAuth provider off,
    since a sign-in through single sign-on skips the environment's
    multi-factor requirement; and sign-up off.
-3. **Add its webhook endpoint** at
+3. **Set its Sessions tab by hand**: maximum session length 1 hour, the
+   life of an operator token, and inactivity timeout 1 hour. A device
+   sign-in inside a live session there skips the second factor, so no
+   session outlives a token.
+4. **Add its webhook endpoint** at
    `https://<api host>/webhooks/identity/operators`, subscribed to the
    session and user events. Its signing secret is
    `ACME_WORKOS_OPERATORS_WEBHOOK_SECRET`. A revoked session ends the
    operator token it answered, and a deleted user every token of the
    operator.
-4. **Run the bootstrap.** It proves the key, checks the endpoint, and
-   prints the three settings as checks:
+5. **Run the bootstrap.** It proves the key, checks the endpoint, and
+   prints the three settings and the two session bounds as checks:
 
    ```bash
    read -rs WORKOS_OPERATORS_API_KEY && export WORKOS_OPERATORS_API_KEY

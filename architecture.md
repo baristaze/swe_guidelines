@@ -1618,7 +1618,8 @@ the customers' project, with one of the provider's environments per
 deployed environment. No setting of the customers' project reaches
 operator access. The operators' project requires a second factor at
 every sign-in, and enrolls it at the first, so the factor is asked of
-operators alone. The email code is its one method, and OAuth is off
+operators alone. Its sessions end within the hour an operator token
+lasts. The email code is its one method, and OAuth is off
 there. Single sign-on is off too: the provider's environment-wide
 requirement of a second factor skips a person who signs in through it,
 and the operator plane must not. Sign-up is off, since the grant job

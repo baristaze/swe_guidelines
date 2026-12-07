@@ -32,8 +32,14 @@ required, at every sign-in, and enrolled at the first; the email code the
 one method, with passwords, single sign-on, and every OAuth provider off,
 since a sign-in through single sign-on skips the environment's
 requirement; and sign-up off, since the grant job creates every user
-there. `acme-ops workos-bootstrap --environment operators-<env>` proves
-the key, reads the webhook endpoint, and prints the three as checks.
+there. Its sessions last an hour at most, the life of an operator token:
+the maximum session length an hour, and the inactivity timeout no longer.
+A device sign-in inside a live session there is let through with no
+second factor, so the factor is asked at every sign-in only while no
+session outlives a token.
+`acme-ops workos-bootstrap --environment operators-<env>` proves the key,
+reads the webhook endpoint, and prints the three settings and the two
+session bounds as checks.
 
 **The device poll answers the token.** `POST /v1/auth/operator/device`
 starts a sign-in at the operators' project, and
@@ -97,5 +103,6 @@ them, so the release before can still run on the new schema
 - Without the client id, every operator's sign-in answers `503`. Without
   the key, every person's grant is refused as unavailable. Without the
   signing secret, every delivery to the operators' route is refused.
-- The operators' project's own session in the browser is its to bound;
-  the token it answers lasts an hour at most whatever that session does.
+- The operators' project's own session in the browser lasts an hour at
+  most, as the token it answers does, so a person asked for a token an
+  hour after the last answers the second factor again.

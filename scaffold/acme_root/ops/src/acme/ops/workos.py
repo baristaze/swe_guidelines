@@ -42,11 +42,14 @@ session would have ended (ADR 0063).
 
 An operators' environment (`kind: operators`, ADR 0109) holds the
 application operators sign in through, by its device sign-in alone, so it
-has no redirect, sign-out, or session field to reconcile. Its key is proven
-the same way, its webhook endpoint read the same way, and the three
-Authentication settings the operator plane relies on are printed as
-checks, since no API reads or writes them: multi-factor authentication
-required, the email code the one sign-in method, and sign-up off.
+has no redirect or sign-out field to reconcile. Its key is proven the same
+way, its webhook endpoint read the same way, and the three Authentication
+settings the operator plane relies on are printed as checks, since no API
+reads or writes them: multi-factor authentication required, the email code
+the one sign-in method, and sign-up off. Its Sessions tab's two bounds are
+printed too, at the hour an operator token lasts: a device sign-in inside a
+live session there skips the second factor, so the factor holds at every
+sign-in only when no session outlives a token.
 
 The API key comes from the variable the desired state names for the
 environment, and never appears in anything this prints."""
@@ -83,6 +86,9 @@ LEFT_TO_AUTHKIT = (
 AUTH_SESSION_LIFETIME = timedelta(days=30)
 WEBHOOKS = "the environment's Webhooks page"
 AUTH_SESSION_IDLE_LIFETIME = timedelta(days=14)
+# An operator token's longest life (`MAX_OPERATOR_TOKEN_TTL`, ADR 0109): the
+# operators' Sessions tab's two bounds match it.
+OPERATOR_TOKEN_LIFETIME = timedelta(hours=1)
 # The operators' environment's Authentication settings the operator plane
 # relies on (ADR 0109): the provider asks the factor, so the app asks none.
 OPERATORS_AUTHENTICATION = (
@@ -323,8 +329,8 @@ async def proven(desired: Desired | DesiredOperators, workos: WorkOS, outcome: O
 
 async def reconcile_operators(desired: DesiredOperators, workos: WorkOS) -> Outcome:
     """An operators' environment: the key, the three Authentication checks,
-    and the webhook endpoint. Nothing is written, so a dry run and `--apply`
-    are the same run."""
+    the two session bounds, and the webhook endpoint. Nothing is written, so
+    a dry run and `--apply` are the same run."""
     outcome = Outcome(lines=[])
     say = outcome.lines.append
     say(f"WorkOS {desired.environment}, the operators' application {desired.client_id}")
@@ -335,6 +341,15 @@ async def reconcile_operators(desired: DesiredOperators, workos: WorkOS) -> Outc
             f"{field}: {value} (check it on the environment's Authentication page; "
             "no API reads or writes it)"
         )
+    hours = int(OPERATOR_TOKEN_LIFETIME.total_seconds() // 3600)
+    say(
+        f"maximum session length: {hours} hour, an operator token's lifetime (check it on "
+        f"{tab(desired, 'Sessions')}; no API reads or writes it)"
+    )
+    say(
+        f"inactivity timeout: {hours} hour, no longer than the maximum session length "
+        "(check it on the same tab)"
+    )
     await check_webhooks(
         desired.webhooks,
         workos,

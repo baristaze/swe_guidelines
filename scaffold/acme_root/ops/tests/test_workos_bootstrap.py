@@ -385,12 +385,13 @@ operators-staging:
 """
 
 
-async def test_an_operators_environment_proves_its_key_and_prints_its_three_checks(
+async def test_an_operators_environment_proves_its_key_and_prints_its_checks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The operators' application signs in by the device sign-in alone: no
     redirect is read or written. The key is proven first, the settings the
-    plane relies on are printed as checks, and the endpoint is read."""
+    plane relies on are printed as checks, its sessions bounded at the hour
+    an operator token lasts, and the endpoint is read."""
     api = FakeWorkOS(set(), endpoints={OPERATORS_HOOK: "enabled"})
     for apply in (False, True):
         code = await run(
@@ -407,6 +408,8 @@ async def test_an_operators_environment_proves_its_key_and_prints_its_three_chec
         assert "multi-factor authentication: required, at every sign-in" in out
         assert "sign-in methods: the email code alone" in out and "single sign-on" in out
         assert "sign-up: off" in out
+        assert "maximum session length: 1 hour, an operator token's lifetime" in out
+        assert "inactivity timeout: 1 hour" in out and "Sessions tab" in out
         assert f"webhook {OPERATORS_HOOK}: present" in out and "nothing to change" in out
         assert KEY not in out and SIGNING_SECRET not in out
     paths = {r.url.path for r in api.requests}
