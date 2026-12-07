@@ -217,8 +217,9 @@ migrate: ## Make the database logins, then apply every role's migration chain to
 # refused before anything is written.
 # The admin owns the second org, joins the first as an admin, and is an
 # operator on the local allowlist: one person with two memberships, each
-# under a different role, who signs in to the operator plane as everyone
-# does, through WorkOS, the device flow, and the second factor.
+# under a different role, who signs in to the operator plane as every
+# operator does, through the operators' own WorkOS environment (ADR 0109);
+# with no client id for it, the grant writes the entry unlinked.
 # Then the two local operators, the system's own identities of
 # acme.ops.environments.LOCAL_OPERATORS: a read operator and the
 # provisioner, which writes. The read operator's token goes into the

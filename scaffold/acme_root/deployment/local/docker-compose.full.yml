@@ -59,6 +59,12 @@ services:
       ACME_WORKOS_CLIENT_ID: ${ACME_WORKOS_CLIENT_ID:-client_STAGING_PLACEHOLDER}
       ACME_WORKOS_API_KEY: ${ACME_WORKOS_API_KEY:-}
       ACME_WORKOS_WEBHOOK_SECRET: ${ACME_WORKOS_WEBHOOK_SECRET:-}
+      # Operators sign in through Acme Operators, in the operators-staging
+      # environment (ADR 0109): its client id, and the secret its deliveries
+      # are signed with. Its API key is the grant command's alone, which runs
+      # on the host. Without the client id, an operator's sign-in answers 503.
+      ACME_WORKOS_OPERATORS_CLIENT_ID: ${ACME_WORKOS_OPERATORS_CLIENT_ID:-}
+      ACME_WORKOS_OPERATORS_WEBHOOK_SECRET: ${ACME_WORKOS_OPERATORS_WEBHOOK_SECRET:-}
       # A sign-in and a sign-out come back to the portal: this stack's, on
       # its port, or the Vite dev server's.
       ACME_SIGN_IN_REDIRECT_URIS: '["http://localhost:${ACME_PORTAL_PORT:-55173}/auth/callback","http://localhost:5173/auth/callback"]'
@@ -90,6 +96,8 @@ services:
       ACME_IDENTITY_PROVIDER: workos
       ACME_WORKOS_CLIENT_ID: ${ACME_WORKOS_CLIENT_ID:-client_STAGING_PLACEHOLDER}
       ACME_WORKOS_API_KEY: ${ACME_WORKOS_API_KEY:-}
+      # The operators' project's issuer, which an event of it must name.
+      ACME_WORKOS_OPERATORS_CLIENT_ID: ${ACME_WORKOS_OPERATORS_CLIENT_ID:-}
     depends_on: *on-the-stack
 
   # The browser loads the portal from the host and calls the API on the

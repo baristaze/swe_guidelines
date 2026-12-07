@@ -46,7 +46,7 @@ Namespace by namespace:
 - **Tenancy**: in one transaction, ended users with their
   memberships, ended memberships, revoked and expired keys, expired
   auth sessions (the system scope's sign-ins among them), expired tickets,
-  and closed invitations, then the sign-in delays.
+  and closed invitations.
 - **Idempotency** and **orchestrations**: a statement per table.
 - **Change events**: the trim, in one statement. The `limit` change events produced
   longest ago, read on `(produced_at)`, name the tenants and each one's

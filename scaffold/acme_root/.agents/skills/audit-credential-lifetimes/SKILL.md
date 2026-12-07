@@ -131,8 +131,8 @@ file.
    a file in the repository. The counter runs the cache and the bus in
    memory, so no count includes a Valkey round trip: a check in the
    cache is read from the code. A credential they do not reach (the
-   operator token on an operator route, whose mint takes an
-   `Idempotency-Key`; a sign-in with its second factor; an API key warm)
+   operator token on an operator route, which the operators' device
+   sign-in answers; an API key warm)
    goes in a flows file of the run's own, written as
    `../audit-database-calls/references/flows.md`, a path from this
    skill's folder, shows (read it before writing one). Use the warm round trips, and say so. A cost

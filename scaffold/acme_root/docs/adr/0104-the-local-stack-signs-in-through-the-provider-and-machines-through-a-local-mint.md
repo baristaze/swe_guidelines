@@ -26,8 +26,9 @@ local portal's callbacks. The methods are the same everywhere: an email
 code, Google, Microsoft, Apple, GitHub, or the org's single sign-on, with
 passwords off. Without the application's key the local stack runs and
 nobody signs in: a sign-in answers `503`. An admin signs in to the
-operator plane locally as everywhere, through the device flow and then
-the second factor.
+operator plane locally as everywhere, through the operators' own
+project's device sign-in, the operators-staging environment's
+([ADR 0109](0109-operators-sign-in-through-their-own-identity-project.md)).
 
 **No route signs a person in by address.** Every route under `/v1/auth`
 that answers a login or a session takes the provider's code, a device

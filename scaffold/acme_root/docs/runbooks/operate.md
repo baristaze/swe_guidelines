@@ -133,8 +133,9 @@ in their own terminal; no agent runs it:
 uv run acme-ops work requeue --env staging --org <org id> <item id>
 ```
 
-It signs the person in with the second factor, mints a `write` token for
-that one call, and signs the token out after. The item runs again with
+It signs the person in through the operators' WorkOS environment, with
+its second factor, for a `write` token for that one call, and signs the
+token out after. The item runs again with
 every attempt it had, and a `work.item.requeued` change event names the
 operator. An item that is not failed is refused.
 

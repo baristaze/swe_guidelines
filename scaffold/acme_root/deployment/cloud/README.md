@@ -26,7 +26,8 @@ The file ships with placeholders. Replace each before the first real
 | `error_tracker.url`, `org`, `project` | The error tracker's API, and the slugs of the organization and of the product's one project in it, which the create run writes into the operator's env file; an empty url names no tracker | `https://errors.acme.example`, `ORG_PLACEHOLDER`, `PROJECT_PLACEHOLDER` |
 
 The identity provider's client ids are not here: each is
-`workos_client_id` in its environment root's `variables.tf`.
+`workos_client_id` and `workos_operators_client_id` in its environment
+root's `variables.tf`.
 
 ## Sizes
 

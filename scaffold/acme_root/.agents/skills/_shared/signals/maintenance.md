@@ -12,7 +12,9 @@ sweeps on every pass, and consumes what providers deliver.
   `claim_error`, a claim that failed, and `lease_lost`, an item whose
   lease passed to another claim before it settled, never written over.
 - `deliveries`: one per delivery the consumer handled: `applied`,
-  `duplicate`, `unowned` (it names no org this environment holds),
+  `duplicate` (a copy applied before, or an event of the operators'
+  project that ended no token), `unowned` (it names no org this
+  environment holds),
   `malformed`, `failed`, `unknown_provider`, and `receive_failed` (the
   queue could not be read). A `failed` or an `unknown_provider` stays on
   the queue and comes back.

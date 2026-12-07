@@ -57,10 +57,9 @@ class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
     # This budget is per address, and one address is a crowd: a company
     # behind one gateway, a school, a shared runner. So it is sized for a
     # crowd signing in, not for one person. It covers every sign-in route:
-    # the start, the callback, the device sign-in and its polls, the local
-    # sign-in, and the second factor. The identity provider guards its own
-    # sign-in; the defence against guessing a second factor is the per-email
-    # delay below, which no crowd dilutes.
+    # the start, the callback, and both projects' device sign-ins and their
+    # polls. The identity provider guards its own sign-in, and asks the
+    # operators' second factor itself.
     login_rate_limit: int = 2000
     login_rate_window_seconds: int = 60
     # Each session and each api key has a budget of its own, reads (GET,

@@ -29,8 +29,8 @@ tells two cases apart.
 up.** An identity is made with its address folded, and a user takes its
 identity's address. An invitation keeps the folded address and sends it
 to the provider so. The digest (`rules.email_digest`) folds before it
-hashes, so every lookup of an identity, and the sign-in delay keyed on
-the digest, reads one row for every spelling. The invitation lookups
+hashes, so every lookup of an identity reads one row for every
+spelling. The invitation lookups
 fold the address they are given.
 
 **The database folds the same way.** `core.identities.email_digest` is
@@ -43,8 +43,8 @@ index with a second spelling instead of making a second person.
 
 ## Consequences
 
-- One address is one identity, one pending invitation in an org, and one
-  sign-in delay, however it is typed, on every path.
+- One address is one identity and one pending invitation in an org,
+  however it is typed, on every path.
 - An address shows in lower case everywhere: in a member list, in the
   invitation the provider sends, and on the operator plane.
 - Rows loaded from elsewhere that hold two people with one address in

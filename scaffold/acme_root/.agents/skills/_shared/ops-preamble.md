@@ -84,8 +84,8 @@ when each is absent, with the token of the local operator each holds.
 A local token that expired is the person's to refresh, like any other:
 `uv run acme-ops token --env local --identity operator|provisioner`.
 
-The file holds no password and no TOTP secret: an agent never signs in
-with a password. It holds no `write` token either: every skill that
+The file holds no password and no second factor: an agent never signs
+in. It holds no `write` token either: every skill that
 reads sources it.
 
 ## The provisioner's file
@@ -128,8 +128,9 @@ person's step, as minting one is.
 
 The operator's: stop and ask the person to run `uv run acme-ops token
 --env <env> --identity operator` in their own terminal, which signs
-them in there and asks there for the TOTP code; never ask for the
-sign-in or the code in the conversation.
+them in at the operators' identity-provider project, with its email
+code and second factor, in their own browser; never ask for the
+sign-in, a code, or the factor in the conversation.
 
 The provisioner's: stop and ask the person to refresh it, in the cloud
 by dispatching `grant-operator.yml` with `mint_token: provisioner`,

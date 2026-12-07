@@ -212,23 +212,6 @@
         "title": "AuthSessionView",
         "type": "object"
       },
-      "ConfirmTotpRequest": {
-        "additionalProperties": false,
-        "description": "The first code from the authenticator, which confirms the secret.",
-        "properties": {
-          "totp_code": {
-            "maxLength": 6,
-            "minLength": 6,
-            "title": "Totp Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "totp_code"
-        ],
-        "title": "ConfirmTotpRequest",
-        "type": "object"
-      },
       "CreateOrgRequest": {
         "additionalProperties": false,
         "description": "An org with its owner, as `bootstrap` seeds one. The owner's identity\nis created with its personal org when the email is new; the owner signs\nin through the identity provider with the address.",
@@ -671,7 +654,7 @@
         "type": "object"
       },
       "IssuedOperatorTokenView": {
-        "description": "The token in the clear, on this answer only; `id` names it afterwards,\nin the list and the revoke, and is no secret. The mint ends the sign-in\nit was given, so a client that lost this answer signs in again for\nanother token and revokes the lost one by its id from the list.",
+        "description": "The token in the clear, on this answer only; `id` names it afterwards,\nin the list and the revoke, and is no secret. It lives an hour at most.\nThe poll that answered it used the device code up, so a client that lost\nthis answer signs in again for another token and revokes the lost one by\nits id from the list.",
         "properties": {
           "expires_at": {
             "format": "date-time",
@@ -705,27 +688,6 @@
           "permission"
         ],
         "title": "IssuedOperatorTokenView",
-        "type": "object"
-      },
-      "IssuedTotpSecretView": {
-        "description": "A freshly minted TOTP secret, once, as the `otpauth://` URI an\nauthenticator app reads. A replay carries none.",
-        "properties": {
-          "otpauth_uri": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Otpauth Uri"
-          }
-        },
-        "required": [
-          "otpauth_uri"
-        ],
-        "title": "IssuedTotpSecretView",
         "type": "object"
       },
       "LogoutRequest": {
@@ -893,31 +855,25 @@
         "title": "MembershipView",
         "type": "object"
       },
-      "MintOperatorTokenRequest": {
+      "OperatorDeviceTokenRequest": {
         "additionalProperties": false,
-        "description": "One permission, never wider than the caller's entry (`write` implies\n`read`), and a lifetime of at most an hour, an hour when absent.",
+        "description": "The device code the operators' sign-in started with, and the one\npermission the token is to carry, never wider than the caller's entry\n(`write` implies `read`). The answer is the operator token once the\nperson confirmed the sign-in at the operators' identity-provider\nproject, which asks its second factor there; before that, 400\n`sign_in_pending` (or `sign_in_slow_down`: ask less often), and 401\n`sign_in_refused` when they declined, it expired, or the code is not\nthe operators' project's.",
         "properties": {
-          "expires_in": {
-            "anyOf": [
-              {
-                "maximum": 3600.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires In"
+          "device_code": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Device Code",
+            "type": "string"
           },
           "permission": {
             "$ref": "common.json#/components/schemas/OperatorRole"
           }
         },
         "required": [
+          "device_code",
           "permission"
         ],
-        "title": "MintOperatorTokenRequest",
+        "title": "OperatorDeviceTokenRequest",
         "type": "object"
       },
       "OperatorTokenPageView": {
@@ -1125,23 +1081,6 @@
           "created_at"
         ],
         "title": "OrgView",
-        "type": "object"
-      },
-      "SecondFactorRequest": {
-        "additionalProperties": false,
-        "description": "The code from an authenticator, presented with a sign-in credential.\nThe answer is a new sign-in that records the verified code, which the\noperator plane asks of an enrolled operator. A code used once is\nrefused.",
-        "properties": {
-          "totp_code": {
-            "maxLength": 6,
-            "minLength": 6,
-            "title": "Totp Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "totp_code"
-        ],
-        "title": "SecondFactorRequest",
         "type": "object"
       },
       "SignInCallbackRequest": {
@@ -1369,27 +1308,6 @@
           "counted_at"
         ],
         "title": "SystemSizeView",
-        "type": "object"
-      },
-      "TotpConfirmedView": {
-        "description": "The second factor is enrolled: from now on the operator plane admits\nthis identity only on a sign-in that verified a code, so the next\nrequest signs in again with one.",
-        "properties": {
-          "confirmed_at": {
-            "format": "date-time",
-            "title": "Confirmed At",
-            "type": "string"
-          },
-          "identity_id": {
-            "format": "uuid",
-            "title": "Identity Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "identity_id",
-          "confirmed_at"
-        ],
-        "title": "TotpConfirmedView",
         "type": "object"
       },
       "UpdateIdentityRequest": {
@@ -1693,96 +1611,6 @@
         "tags": [
           "tenancy"
         ]
-      },
-      "post": {
-        "description": "An operator token: one permission, never wider than the caller's\nentry, an hour at most. Minted only from a sign-in that verified a second\nfactor, which it ends, so a token never mints a token and a sign-in\nmints one.",
-        "operationId": "mint_token",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-app",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-App"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-app-version",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-App-Version"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MintOperatorTokenRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedOperatorTokenView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "common.json#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Mint Token",
-        "tags": [
-          "tenancy"
-        ]
       }
     },
     "/v1/admin/me/tokens/{token_id}": {
@@ -1872,180 +1700,6 @@
           }
         },
         "summary": "Revoke Token",
-        "tags": [
-          "tenancy"
-        ]
-      }
-    },
-    "/v1/admin/me/totp": {
-      "post": {
-        "description": "Mints the operator's TOTP secret and answers it once, as the\n`otpauth://` URI an authenticator app reads. It creates no row, and a\nretry is safe: minting again replaces a secret that was never confirmed,\nso it takes no Idempotency-Key. Refused once one is confirmed.",
-        "operationId": "enrol_totp",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-app",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-App"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-app-version",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-App-Version"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedTotpSecretView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "common.json#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Enrol Totp",
-        "tags": [
-          "tenancy"
-        ]
-      }
-    },
-    "/v1/admin/me/totp/confirm": {
-      "post": {
-        "description": "The first code confirms the secret. From then on the plane admits\nthis identity only on a sign-in that verified a code.",
-        "operationId": "confirm_totp",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-app",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-App"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-app-version",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-App-Version"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConfirmTotpRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TotpConfirmedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "common.json#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Confirm Totp",
         "tags": [
           "tenancy"
         ]
@@ -3486,13 +3140,13 @@
         ]
       }
     },
-    "/v1/auth/second-factor": {
+    "/v1/auth/operator/device": {
       "post": {
-        "operationId": "verify_second_factor",
+        "operationId": "start_operator_sign_in",
         "parameters": [
           {
             "in": "header",
-            "name": "authorization",
+            "name": "x-app",
             "required": false,
             "schema": {
               "anyOf": [
@@ -3503,9 +3157,59 @@
                   "type": "null"
                 }
               ],
-              "title": "Authorization"
+              "title": "X-App"
             }
           },
+          {
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "common.json#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Operator Sign In",
+        "tags": [
+          "tenancy"
+        ]
+      }
+    },
+    "/v1/auth/operator/device/token": {
+      "post": {
+        "description": "The operator token, one permission and an hour at most, once the\nperson confirmed the sign-in; `403 not_an_operator` when the user the\noperators' project answered is linked to no allowlisted identity, and\n`403 not_authorized` for a permission wider than the entry.",
+        "operationId": "finish_operator_sign_in",
+        "parameters": [
           {
             "in": "header",
             "name": "x-app",
@@ -3543,7 +3247,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SecondFactorRequest"
+                "$ref": "#/components/schemas/OperatorDeviceTokenRequest"
               }
             }
           },
@@ -3554,7 +3258,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IssuedLoginView"
+                  "$ref": "#/components/schemas/IssuedOperatorTokenView"
                 }
               }
             },
@@ -3571,7 +3275,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Verify Second Factor",
+        "summary": "Finish Operator Sign In",
         "tags": [
           "tenancy"
         ]
@@ -5844,11 +5548,93 @@
           "tenancy"
         ]
       }
+    },
+    "/webhooks/identity/operators": {
+      "post": {
+        "description": "The operators' project's events, checked with its own secret, so a\ndelivery the customers' project signed is refused here. A revoked\nsession ends the operator token it minted; a deleted user every token\nof the identity linked to it.",
+        "operationId": "operator_identity_delivery",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-app",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "WorkOS-Signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workos-Signature"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "common.json#/components/schemas/DeliveryReceivedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "common.json#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Operator Identity Delivery",
+        "tags": [
+          "tenancy"
+        ]
+      }
     }
   },
   "tags": [
     {
-      "description": "Tenancy: who a caller is, and the org it acts in.\n\n- **Sign-in.** Start a sign-in at the identity provider, WorkOS AuthKit,\n  for this environment's portal callback, and finish it with the code the\n  browser brought back, which the API exchanges server-side; a person\n  nobody knew is signed up by it, with their personal org\n  (`/v1/auth/sign-in`, `/v1/auth/callback`). Start and finish a device\n  sign-in for the command line (`/v1/auth/device`,\n  `/v1/auth/device/token`). Confirm an operator's second factor on a\n  sign-in (`/v1/auth/second-factor`). List my places; exchange the login,\n  once, or switch an auth session, for an auth session in one org; sign\n  out (`/v1/auth/memberships`, `/v1/auth/sessions`, `/v1/auth/logout`).\n  The sign-out ends the credential presented, whichever a person holds:\n  an auth session, a login (with or without its second factor), or an\n  operator token; an API key has none and is `401`. It takes an optional\n  `return_to`, one of this environment's `ACME_SIGN_OUT_RETURN_URIS`, and\n  answers the row it ended with `provider_logout_url`: WorkOS's logout\n  for the AuthKit session the sign-in left in the browser, or null when\n  there is none (the device sign-in, an operator token, a login the local\n  mint made). No route signs a person in by address: on every stack a\n  login comes from the provider's code or a confirmed device, and the\n  local mint is a command, never a route (ADR 0104).\n- **Me.** The current org, my user, my identity, and my display name; a\n  new team org I own (`/v1/orgs/current`, `/v1/me`, `/v1/me/identity`,\n  `/v1/orgs`).\n- **Delete my account.** From an auth session, with the account's email\n  typed to confirm: the account goes at once, in every org, and the\n  answer names the identity provider's logout, as a sign-out does. `409\n  last_owner` names each team org the person is the last owner of, in the\n  envelope's `last_owner.orgs`; `403 operator_role_held` refuses an\n  operator (`POST /v1/me/deletion`, ADR 0041).\n- **Delete this organization.** From an owner's auth session, with the\n  org's name typed to confirm: everyone in the team org loses it at once,\n  and the answer carries the owner's new auth session in their personal\n  org. `403 not_authorized` refuses an admin, a member, and an API key;\n  `409 personal_org_fixed` refuses a personal org\n  (`POST /v1/orgs/current/deletion`, ADR 0042).\n- **Members.** The org's members and their roles a page at a time, a\n  member's role, removing a member (`/v1/users`, `/v1/memberships`,\n  `/v1/memberships/{user_id}`).\n- **Invitations and single sign-on.** Invite a person by email with a\n  role, under an Idempotency-Key; the identity provider sends the email.\n  The org's pending invitations a page at a time, sending one again,\n  revoking one. A short-lived link to the provider's admin portal, where\n  an owner or an admin of a team org sets up single sign-on or proves a\n  domain (`/v1/invitations`, `/v1/invitations/{invitation_id}/resend`,\n  `/v1/invitations/{invitation_id}`, `/v1/orgs/current/sso-link`).\n- **Credentials.** My live auth sessions and revoking one; the org's API\n  keys, creating one, revoking one (`/v1/auth/sessions`, `/v1/api-keys`).\n- **Flags.** The session's flags that a client reads to decide what it\n  shows, under an entity tag, so a client that asks again with it is\n  answered `304` until a value changes (`/v1/flags`).\n- **The identity provider's deliveries.** Outside `/v1`, since their\n  shape is the provider's (`routers/webhooks.py`, `/webhooks/identity`).\n- **The operator plane.** For an identity on the operator allowlist,\n  across every org: create an org with its owner, add a member, read an\n  org and its members, list every org a page at a time, delete a team org\n  as its owner does (closed for everyone in it at once; the worker ends\n  its providers and then deletes it; a personal org is refused), and read\n  the system's size: the tenant count, the user count, and the change\n  events of twenty-four hours, as the maintenance worker last counted\n  them, with the moment it did (`404` before its first count; the route\n  counts nothing) (`/v1/admin/orgs`, `/v1/admin/orgs/{org_id}`,\n  `/v1/admin/orgs/{org_id}/members`, `/v1/admin/size`). An org's change\n  events and its work are their own namespaces' operator routes, under the\n  same plane. The plane's routes take OperatorContext and cannot reach a\n  tenant manager, because no TenantContext exists on this path. A read\n  needs the read permission of the allowlist entry and a write the write\n  one; the manager decides, and a refusal is the same `not_authorized` a\n  viewer's write gets. The creating routes run under the operator's\n  idempotency record, keyed like every other creating route. Every read\n  and write takes an operator token (`OperatorCtx`), which refuses a\n  sign-in `operator_token_required`. An operator enrols the second factor\n  once, at the first sign-in to the plane, and until then only the two\n  enrolment routes answer (`EnrollingOperatorCtx`, `/v1/admin/me/totp`,\n  `/v1/admin/me/totp/confirm`). A sign-in that verified a TOTP code mints\n  one operator token, one permission and an hour at most, and ends in that\n  mint (`MintingOperatorCtx`, `POST /v1/admin/me/tokens`). An operator\n  lists their own live tokens and revokes one by its id, refused from its\n  next request; another operator's is `404` (`GET /v1/admin/me/tokens`,\n  `DELETE /v1/admin/me/tokens/{token_id}`, ADR 0068).\n\nEvery function is one call into the tenancy service, or, on the operator\nplane, the operator service.",
+      "description": "Tenancy: who a caller is, and the org it acts in.\n\n- **Sign-in.** Start a sign-in at the identity provider, WorkOS AuthKit,\n  for this environment's portal callback, and finish it with the code the\n  browser brought back, which the API exchanges server-side; a person\n  nobody knew is signed up by it, with their personal org\n  (`/v1/auth/sign-in`, `/v1/auth/callback`). Start and finish a device\n  sign-in for the command line (`/v1/auth/device`,\n  `/v1/auth/device/token`). Start and finish an operator's device sign-in\n  at the operators' own identity-provider project, whose poll answers an\n  operator token (`/v1/auth/operator/device`,\n  `/v1/auth/operator/device/token`, ADR 0109). List my places; exchange\n  the login, once, or switch an auth session, for an auth session in one\n  org; sign out (`/v1/auth/memberships`, `/v1/auth/sessions`,\n  `/v1/auth/logout`). The sign-out ends the credential presented,\n  whichever a person holds: an auth session, a login, or an operator\n  token; an API key has none and is `401`. It takes an optional\n  `return_to`, one of this environment's `ACME_SIGN_OUT_RETURN_URIS`, and\n  answers the row it ended with `provider_logout_url`: WorkOS's logout\n  for the AuthKit session the sign-in left in the browser, or null when\n  there is none (the device sign-in, an operator token, a login the local\n  mint made). No route signs a person in by address: on every stack a\n  login comes from the provider's code or a confirmed device, and the\n  local mint is a command, never a route (ADR 0104).\n- **Me.** The current org, my user, my identity, and my display name; a\n  new team org I own (`/v1/orgs/current`, `/v1/me`, `/v1/me/identity`,\n  `/v1/orgs`).\n- **Delete my account.** From an auth session, with the account's email\n  typed to confirm: the account goes at once, in every org, and the\n  answer names the identity provider's logout, as a sign-out does. `409\n  last_owner` names each team org the person is the last owner of, in the\n  envelope's `last_owner.orgs`; `403 operator_role_held` refuses an\n  operator (`POST /v1/me/deletion`, ADR 0041).\n- **Delete this organization.** From an owner's auth session, with the\n  org's name typed to confirm: everyone in the team org loses it at once,\n  and the answer carries the owner's new auth session in their personal\n  org. `403 not_authorized` refuses an admin, a member, and an API key;\n  `409 personal_org_fixed` refuses a personal org\n  (`POST /v1/orgs/current/deletion`, ADR 0042).\n- **Members.** The org's members and their roles a page at a time, a\n  member's role, removing a member (`/v1/users`, `/v1/memberships`,\n  `/v1/memberships/{user_id}`).\n- **Invitations and single sign-on.** Invite a person by email with a\n  role, under an Idempotency-Key; the identity provider sends the email.\n  The org's pending invitations a page at a time, sending one again,\n  revoking one. A short-lived link to the provider's admin portal, where\n  an owner or an admin of a team org sets up single sign-on or proves a\n  domain (`/v1/invitations`, `/v1/invitations/{invitation_id}/resend`,\n  `/v1/invitations/{invitation_id}`, `/v1/orgs/current/sso-link`).\n- **Credentials.** My live auth sessions and revoking one; the org's API\n  keys, creating one, revoking one (`/v1/auth/sessions`, `/v1/api-keys`).\n- **Flags.** The session's flags that a client reads to decide what it\n  shows, under an entity tag, so a client that asks again with it is\n  answered `304` until a value changes (`/v1/flags`).\n- **The identity provider's deliveries.** Outside `/v1`, since their\n  shape is the provider's (`routers/webhooks.py`, `/webhooks/identity`,\n  and the operators' project's at `/webhooks/identity/operators`).\n- **The operator plane.** For an identity on the operator allowlist,\n  across every org: create an org with its owner, add a member, read an\n  org and its members, list every org a page at a time, delete a team org\n  as its owner does (closed for everyone in it at once; the worker ends\n  its providers and then deletes it; a personal org is refused), and read\n  the system's size: the tenant count, the user count, and the change\n  events of twenty-four hours, as the maintenance worker last counted\n  them, with the moment it did (`404` before its first count; the route\n  counts nothing) (`/v1/admin/orgs`, `/v1/admin/orgs/{org_id}`,\n  `/v1/admin/orgs/{org_id}/members`, `/v1/admin/size`). An org's change\n  events and its work are their own namespaces' operator routes, under the\n  same plane. The plane's routes take OperatorContext and cannot reach a\n  tenant manager, because no TenantContext exists on this path. A read\n  needs the read permission of the allowlist entry and a write the write\n  one; the manager decides, and a refusal is the same `not_authorized` a\n  viewer's write gets. The creating routes run under the operator's\n  idempotency record, keyed like every other creating route. Every read\n  and write takes an operator token (`OperatorCtx`): a sign-in, an auth\n  session, or an API key is `401 not_authenticated`. A person's token\n  comes from the operators' device sign-in, one permission and an hour at\n  most. An operator lists their own live tokens and revokes one by its\n  id, refused from its next request; another operator's is `404`\n  (`GET /v1/admin/me/tokens`, `DELETE /v1/admin/me/tokens/{token_id}`,\n  ADR 0068).\n\nEvery function is one call into the tenancy service, or, on the operator\nplane, the operator service.",
       "name": "tenancy"
     }
   ]

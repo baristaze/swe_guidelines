@@ -304,7 +304,10 @@ def main(argv: list[str] | None = None) -> int:
     p_boot.add_argument(
         "--operator",
         action="store_true",
-        help="put the owner on the operator allowlist; local only, like every seed",
+        help=(
+            "put the owner on the operator allowlist, unlinked: they sign onto the plane "
+            "once grant-operator grants them; local only, like every seed"
+        ),
     )
     p_boot.add_argument(
         "--operator-role",

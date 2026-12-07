@@ -367,7 +367,18 @@ class TenancyManagerImpl(TenancyManagerInterface):
         # A person signs in through the operators' project, so the grant finds
         # or makes their user there first, and the entry and the link land in
         # one commit. The system's own identities never sign in and have none.
-        link = {} if is_platform_email(identity.email) else await self._operator_user(identity)
+        # A process with no operators' project writes the entry unlinked.
+        if is_platform_email(identity.email):
+            link: dict[str, str] = {}
+        elif not self._operators.configured:
+            log.warning(
+                "identity %s is granted with no operators' identity project: it links no "
+                "user there, and signs in once granted again with the project",
+                identity.id,
+            )
+            link = {}
+        else:
+            link = await self._operator_user(identity)
         if identity.operator_role is operator_role and all(
             getattr(identity, field) == value for field, value in link.items()
         ):

@@ -50,8 +50,8 @@ for it, and that namespace's file says what the kind does.
 
 - Once the cause of a failed item is fixed, a person sends it back with
   `uv run acme-ops work requeue --env <env> --org <org> <item>`. It
-  signs them in with the second factor and mints a `write` token for
-  that one call.
+  signs them in at the operators' identity-provider project, with its
+  second factor, for a `write` token for that one call.
 
 ## Report
 

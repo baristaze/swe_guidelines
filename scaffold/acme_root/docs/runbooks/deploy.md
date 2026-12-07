@@ -94,8 +94,9 @@ gh workflow run grant-operator.yml --ref main -f environment=staging \
 ```
 
 Production's runs take `--ref release -f environment=production`. The
-identity signs up first, like any person. A person then enrols a second
-factor and writes a token ([operator.md](operator.md)). The provisioner
+identity signs up first, like any person. The grant creates the person's
+user in the operators' WorkOS environment, and the person then signs in
+there for a token ([operator.md](operator.md)). The provisioner
 is granted `write`, and its token is minted before each traffic run. The
 smoke identity is granted `read` and named in the environment:
 

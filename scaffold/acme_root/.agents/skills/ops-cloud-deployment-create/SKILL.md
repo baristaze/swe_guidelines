@@ -88,7 +88,7 @@ No env file is read. The script writes one, the file the preamble
 describes: `~/.config/acme/ops/<env>.env`, owner-only, with
 `ACME_API_URL` set and the line `ACME_OPERATOR_TOKEN` left empty,
 because no operator exists until `grant-operator.yml` has run and the
-operator has enrolled a second factor. It writes no provisioner's file:
+operator has signed in through the operators' WorkOS environment. It writes no provisioner's file:
 `acme-ops token --identity provisioner` makes that one when the person
 copies the token. It writes `ACME_ERROR_TRACKER_URL`,
 `ACME_ERROR_TRACKER_ORG`, and `ACME_ERROR_TRACKER_PROJECT` from
@@ -293,9 +293,9 @@ dry run's smoke test is "not yet".
 ## Next
 
 - <the next run of Order, or nothing>
-- Dispatch `grant-operator.yml` for the first operator, who enrols the second factor at the console's first sign-in and runs `uv run acme-ops token --env <env> --identity operator` in their own terminal; grant the smoke identity and set `SMOKE_EMAIL`, so the next deploy runs the smoke test
+- Dispatch `grant-operator.yml` for the first operator, who runs `uv run acme-ops token --env <env> --identity operator` in their own terminal and signs in through the operators' WorkOS environment, which enrols the second factor at the first sign-in; grant the smoke identity and set `SMOKE_EMAIL`, so the next deploy runs the smoke test
 - Manual steps left: <the tracker's token in the env file, or none>
-- The providers, after the first deploy: write workos_api_key, workos_webhook_secret, and sentry_dsn under <sso profile | acme-prod-power>, run `acme-ops workos-bootstrap`, then roll or wait for the next deploy (docs/runbooks/providers/workos.md)
+- The providers, after the first deploy: write workos_api_key, workos_webhook_secret, workos_operators_api_key, workos_operators_webhook_secret, and sentry_dsn under <sso profile | acme-prod-power>, run `acme-ops workos-bootstrap` for the customers' and the operators' environments, then roll or wait for the next deploy (docs/runbooks/providers/workos.md)
 - Hand the administrator permission set back; every later skill runs
   under acme-<env>-investigate.
 ```

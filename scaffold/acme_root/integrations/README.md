@@ -20,6 +20,16 @@ an org's side of it:
   organization;
 - the check of an inbound delivery (`verify_delivery`).
 
+Operators sign in through a project of their own at the same provider
+([ADR 0109](../docs/adr/0109-operators-sign-in-through-their-own-identity-project.md)).
+`identity.OperatorIdentityProviderInterface` is that project: the device
+sign-in, the check of its deliveries, and `ensure_user`, which the grant
+job calls. Both interfaces share `IdentityProjectInterface`, and one
+class of each implementation stands for either project, an instance
+each: the twin's operators' project has its own issuer, signing secret,
+and users. The integrations root answers each, `get_identity_provider`
+and `get_operator_identity_provider`.
+
 The provider hands Acme an issuer, a subject, and a verified email.
 Everything else (the identity row, its auth sessions, its memberships) is
 Acme's own; [the tenancy namespace](../om/src/acme/om/tenancy/README.md)
@@ -33,7 +43,9 @@ says how a sign-in becomes a person.
 
 ## The webhook check
 
-The provider delivers its events to `POST /webhooks/identity`. The
+The provider delivers its events to `POST /webhooks/identity`, and the
+operators' project to `POST /webhooks/identity/operators`, checked the
+same way under that project's own secret. The
 route takes no credential; the signature is the authentication.
 `identity/deliveries.py` checks the `WorkOS-Signature` header, an
 HMAC-SHA256 over `<timestamp>.<body>` under `ACME_WORKOS_WEBHOOK_SECRET`,
@@ -51,7 +63,10 @@ maintenance worker applies it.
 | `ACME_WORKOS_CLIENT_ID` | The application's client id. Not a secret. |
 | `ACME_WORKOS_API_KEY` | The application's own API key: the exchange's client secret and the key of every management call. Empty or `off` leaves WorkOS unconfigured. |
 | `ACME_WORKOS_WEBHOOK_SECRET` | The webhook endpoint's signing secret, injected at start. Unset, every delivery is refused as unavailable. |
-| `ACME_WORKOS_BASE_URL`, `ACME_WORKOS_TIMEOUT_SECONDS` | Where the client calls, and the timeout of every call. |
+| `ACME_WORKOS_OPERATORS_CLIENT_ID` | The operators' application's client id: all the device sign-in takes. Not a secret. Unset, the operators' project is absent. |
+| `ACME_WORKOS_OPERATORS_API_KEY` | The operators' application's own API key, for `ensure_user`: the grant job's alone. |
+| `ACME_WORKOS_OPERATORS_WEBHOOK_SECRET` | The signing secret of the operators' endpoint: the API's alone. |
+| `ACME_WORKOS_BASE_URL`, `ACME_WORKOS_TIMEOUT_SECONDS` | Where the client calls, and the timeout of every call, for both projects. |
 
 [The WorkOS runbook](../docs/runbooks/providers/workos.md) sets them up.
 

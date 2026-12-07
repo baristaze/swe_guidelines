@@ -264,9 +264,10 @@ async def test_operator_gate_admits_only_operators_signing_in(
 async def test_a_process_without_the_operators_project_grants_and_signs_in_no_operator(
     storage: TenancyStorageMemoryImpl, infra: InfraLocalImpl, outbox: OutboxStorageMemoryImpl
 ) -> None:
-    """The grant reaches the operators' project before it writes: a project
-    that cannot be reached leaves the identity as it was, and the operators'
-    sign-in is unavailable."""
+    """With no operators' project at all, the grant writes the entry with no
+    link, and the operators' sign-in is unavailable: nobody signs in on it.
+    A project that is there and cannot be reached leaves the identity as it
+    was; the grant made again once it answers links the entry."""
     relay = OutboxRelayImpl(outbox, ChangeEventStorageMemoryImpl(), infra.get_topics())
     manager = build_tenancy(
         storage,
@@ -277,15 +278,31 @@ async def test_a_process_without_the_operators_project_grants_and_signs_in_no_op
         operator_identity_provider=IdentityProviderAbsentImpl(),
     )
     await manager.bootstrap(request(), "Root", "root", "root@example.test", "Root")
-    with pytest.raises(Unavailable):
-        await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
-    identity = await storage.read_identity_by_email_digest(email_digest("root@example.test"))
-    assert identity is not None and identity.operator_role is None
-    assert identity.operator_subject is None
+    granted = await manager.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    assert granted.operator_role is OperatorRole.WRITE and granted.operator_subject is None
     with pytest.raises(Unavailable):
         await manager.sign_in.start_operator_sign_in(request())
     # The system's own identities never sign in, and are granted without it.
     await manager.grant_operator(request(), "provisioner@platform.acme.invalid", OperatorRole.WRITE)
+
+    down = IdentityProviderTwinImpl(project="operators")
+    down.unavailable_for = 1
+    reached = build_tenancy(
+        storage,
+        relay,
+        infra.get_cache(CacheScope.REALTIME_TICKET),
+        TenancyOptions(),
+        identity_provider=IdentityProviderTwinImpl(),
+        operator_identity_provider=down,
+    )
+    await reached.bootstrap(request(), "Sup", "sup", "sup@example.test", "Sup")
+    with pytest.raises(Unavailable):
+        await reached.grant_operator(request(), "sup@example.test", OperatorRole.READ)
+    identity = await storage.read_identity_by_email_digest(email_digest("sup@example.test"))
+    assert identity is not None and identity.operator_role is None
+    # The unlinked entry is linked by granting it again with the project.
+    linked = await reached.grant_operator(request(), "root@example.test", OperatorRole.WRITE)
+    assert linked.operator_subject == down.user("root@example.test").id
 
 
 async def test_the_grant_links_the_operators_user_once_and_again_when_it_moved(

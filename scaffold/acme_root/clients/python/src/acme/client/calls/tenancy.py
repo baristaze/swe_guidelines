@@ -12,6 +12,7 @@ from acme.client.types.tenancy import (
     InvitationView,
     IssuedAuthSessionView,
     IssuedLoginView,
+    IssuedOperatorTokenView,
     MembershipChoicePageView,
     MembershipChoiceView,
     MeView,
@@ -31,8 +32,9 @@ from acme.client.types.tenancy import (
 class TenancyCalls(Transport):
     """Sign-in, memberships, members, invitations, and the operator plane.
     On the operator plane the bearer is an operator token, never a tenant
-    session; a caller sets `token` to it. The operator's own sign-in, with
-    its second factor, mints one token and does nothing else."""
+    session; a caller sets `token` to it. An operator signs in through the
+    operators' own identity-provider project, whose device sign-in answers
+    that token and nothing else."""
 
     async def start_sign_in(
         self,
@@ -77,13 +79,27 @@ class TenancyCalls(Transport):
         )
         return IssuedLoginView.model_validate(answer)
 
-    async def verify_second_factor(self, login_token: str, totp_code: str) -> IssuedLoginView:
-        """A sign-in's second factor: a new sign-in that records the verified
-        code, which the operator plane asks of an enrolled operator."""
+    async def start_operator_sign_in(self) -> DeviceSignInView:
+        """An operator's sign-in, at the operators' own identity-provider
+        project: the person confirms the code at the address the answer
+        names, with that project's second factor."""
+        answer = await self.request("POST", "/v1/auth/operator/device", token=None)
+        return DeviceSignInView.model_validate(answer)
+
+    async def finish_operator_sign_in(
+        self, device_code: str, permission: Literal["read", "write"]
+    ) -> IssuedOperatorTokenView:
+        """Asks once whether the operator confirmed the sign-in; once they
+        did, the operator token, carrying `permission`, never wider than
+        their entry. Before that, an `ApiError` 400 `sign_in_pending` (or
+        `sign_in_slow_down`), as `finish_device_sign_in`."""
         answer = await self.request(
-            "POST", "/v1/auth/second-factor", json={"totp_code": totp_code}, token=login_token
+            "POST",
+            "/v1/auth/operator/device/token",
+            json={"device_code": device_code, "permission": permission},
+            token=None,
         )
-        return IssuedLoginView.model_validate(answer)
+        return IssuedOperatorTokenView.model_validate(answer)
 
     async def exchange_auth_session(self, login_token: str, org_id: UUID) -> IssuedAuthSessionView:
         body = await self.request(

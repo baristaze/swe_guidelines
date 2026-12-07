@@ -76,17 +76,6 @@ class AuthSessionView(BaseModel):
     revoked_at: Annotated[AwareDatetime | None, Field(title='Revoked At')]
 
 
-class ConfirmTotpRequest(BaseModel):
-    """
-    The first code from the authenticator, which confirms the secret.
-    """
-
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    totp_code: Annotated[str, Field(max_length=6, min_length=6, title='Totp Code')]
-
-
 class CreateOrgRequest(BaseModel):
     """
     An org with its owner, as `bootstrap` seeds one. The owner's identity
@@ -275,24 +264,16 @@ class IssuedApiKeyView(BaseModel):
 class IssuedOperatorTokenView(BaseModel):
     """
     The token in the clear, on this answer only; `id` names it afterwards,
-    in the list and the revoke, and is no secret. The mint ends the sign-in
-    it was given, so a client that lost this answer signs in again for
-    another token and revokes the lost one by its id from the list.
+    in the list and the revoke, and is no secret. It lives an hour at most.
+    The poll that answered it used the device code up, so a client that lost
+    this answer signs in again for another token and revokes the lost one by
+    its id from the list.
     """
 
     expires_at: Annotated[AwareDatetime, Field(title='Expires At')]
     id: Annotated[UUID, Field(title='Id')]
     permission: common.OperatorRole
     token: Annotated[str | None, Field(title='Token')]
-
-
-class IssuedTotpSecretView(BaseModel):
-    """
-    A freshly minted TOTP secret, once, as the `otpauth://` URI an
-    authenticator app reads. A replay carries none.
-    """
-
-    otpauth_uri: Annotated[str | None, Field(title='Otpauth Uri')]
 
 
 class LogoutRequest(BaseModel):
@@ -315,20 +296,24 @@ class MembershipView(BaseModel):
     user_id: Annotated[UUID, Field(title='User Id')]
 
 
-class ExpiresIn(RootModel[int]):
-    root: Annotated[int, Field(ge=1, le=3600, title='Expires In')]
-
-
-class MintOperatorTokenRequest(BaseModel):
+class OperatorDeviceTokenRequest(BaseModel):
     """
-    One permission, never wider than the caller's entry (`write` implies
-    `read`), and a lifetime of at most an hour, an hour when absent.
+    The device code the operators' sign-in started with, and the one
+    permission the token is to carry, never wider than the caller's entry
+    (`write` implies `read`). The answer is the operator token once the
+    person confirmed the sign-in at the operators' identity-provider
+    project, which asks its second factor there; before that, 400
+    `sign_in_pending` (or `sign_in_slow_down`: ask less often), and 401
+    `sign_in_refused` when they declined, it expired, or the code is not
+    the operators' project's.
     """
 
     model_config = ConfigDict(
         extra='forbid',
     )
-    expires_in: Annotated[ExpiresIn | None, Field(title='Expires In')] = None
+    device_code: Annotated[
+        str, Field(max_length=500, min_length=1, title='Device Code')
+    ]
     permission: common.OperatorRole
 
 
@@ -380,20 +365,6 @@ class OrgView(BaseModel):
     kind: OrgKind
     name: Annotated[str, Field(title='Name')]
     slug: Annotated[str, Field(title='Slug')]
-
-
-class SecondFactorRequest(BaseModel):
-    """
-    The code from an authenticator, presented with a sign-in credential.
-    The answer is a new sign-in that records the verified code, which the
-    operator plane asks of an enrolled operator. A code used once is
-    refused.
-    """
-
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    totp_code: Annotated[str, Field(max_length=6, min_length=6, title='Totp Code')]
 
 
 class InvitationToken(RootModel[str]):
@@ -518,17 +489,6 @@ class SystemSizeView(BaseModel):
     since: Annotated[AwareDatetime, Field(title='Since')]
     tenants: Annotated[int, Field(title='Tenants')]
     users: Annotated[int, Field(title='Users')]
-
-
-class TotpConfirmedView(BaseModel):
-    """
-    The second factor is enrolled: from now on the operator plane admits
-    this identity only on a sign-in that verified a code, so the next
-    request signs in again with one.
-    """
-
-    confirmed_at: Annotated[AwareDatetime, Field(title='Confirmed At')]
-    identity_id: Annotated[UUID, Field(title='Identity Id')]
 
 
 class UpdateIdentityRequest(BaseModel):

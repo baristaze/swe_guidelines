@@ -8,9 +8,11 @@
 # the operator plane, widens the allowlist.
 #
 # The identity signs up first, like any person. A grant puts it on the
-# allowlist with one permission; the person then enrols the second factor at
-# the console's first sign-in, and until then the plane admits it to the
-# enrolment alone. `disable` takes an entry off.
+# allowlist with one permission, and finds or creates the person's user in
+# the operators' own WorkOS environment, linked in the same commit
+# (ADR 0109). The person then signs in there, with its email code and the
+# second factor it asks at every sign-in, and the sign-in answers the
+# operator token. `disable` takes an entry off.
 #
 # `mint_token` mints the operator token of one of the two identities no
 # person signs in as: the provisioner's (`write`, for a traffic run) or the
@@ -168,7 +170,7 @@ jobs:
             echo "An entry of \`$ENVIRONMENT\`'s operator allowlist is disabled." >> "$GITHUB_STEP_SUMMARY"
           else
             scripts/cloud_grant.sh "$ROOT" --email "$EMAIL" --permission "$PERMISSION"
-            echo "An identity holds \`$PERMISSION\` on \`$ENVIRONMENT\`'s operator allowlist. It enrols the second factor at its first sign-in." >> "$GITHUB_STEP_SUMMARY"
+            echo "An identity holds \`$PERMISSION\` on \`$ENVIRONMENT\`'s operator allowlist. It signs in through the operators' WorkOS environment, which enrols the second factor at the first sign-in." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: mint the machine identity's token into its secret
         if: inputs.mint_token != 'none'

@@ -365,8 +365,8 @@ data "aws_iam_policy_document" "graph_data" {
     ]
   }
 
-  # The database URLs, the error-reporting DSN, and the TOTP key under the
-  # prefix, and the two operator tokens by name. A refresh reads them, which
+  # The database URLs, the error-reporting DSN, and the providers' keys under
+  # the prefix, and the two operator tokens by name. A refresh reads them, which
   # is why a credential that can plan an environment is a credential that can
   # read its secrets; the smoke job reads its token the same way.
   statement {

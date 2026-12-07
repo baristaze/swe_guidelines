@@ -106,7 +106,8 @@ is `acme-webhooks`, with `acme-webhooks-dead`.
    of each block reads it.
 3. The worker: what it made of each delivery. It counts each one as
    `acme_outcomes_total{subsystem="deliveries"}`, by outcome: `applied`
-   and `duplicate` (applied now, or before), `unowned` (it names no
+   and `duplicate` (applied now, or before; an event of the operators'
+   project that ended no token is a `duplicate`), `unowned` (it names no
    org, or an org that is gone) and `malformed` (not a delivery), both
    dropped, and `failed` and `unknown_provider`, which stay on the
    queue to come back. `receive_failed` is a receive that never reached

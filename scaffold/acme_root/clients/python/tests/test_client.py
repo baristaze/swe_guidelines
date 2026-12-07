@@ -235,14 +235,20 @@ async def test_a_pending_device_sign_in_is_a_typed_refusal_sent_once() -> None:
     assert len(recorder.requests) == 1
 
 
-async def test_the_second_factor_is_presented_with_the_sign_in() -> None:
-    recorder = Recorder({"/v1/auth/second-factor": httpx.Response(200, json=LOGIN)})
+async def test_the_operators_poll_asks_for_one_permission_with_no_bearer() -> None:
+    issued = {
+        "id": "0199a4c0-0000-7000-8000-0000000000ee",
+        "token": "opt_1",
+        "permission": "read",
+        "expires_at": "2026-12-06T13:00:00Z",
+    }
+    recorder = Recorder({"/v1/auth/operator/device/token": httpx.Response(200, json=issued)})
     async with client_over(recorder, token=None) as client:
-        verified = await client.verify_second_factor("lgn_0", "123456")
+        token = await client.finish_operator_sign_in("dc-1", "read")
     [sent] = recorder.requests
-    assert sent.headers["authorization"] == "Bearer lgn_0"
-    assert json.loads(sent.content) == {"totp_code": "123456"}
-    assert verified.token == "lgn_1"
+    assert "authorization" not in sent.headers
+    assert json.loads(sent.content) == {"device_code": "dc-1", "permission": "read"}
+    assert (token.token, token.permission) == ("opt_1", "read")
 
 
 INVITATION = {

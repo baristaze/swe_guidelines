@@ -157,10 +157,13 @@ class TenancyManagerInterface(ABC):
         identity, by that project's issuer and subject, in the commit that
         writes the entry: the operators' sign-in finds the operator by that
         link alone (ADR 0109). Unavailable when the project cannot be reached
-        or this process holds no key for it; nothing is written then. A rerun
-        with the same arguments changes nothing but a link the project moved,
-        so an entry written before the project existed is linked by granting
-        it again."""
+        or this process holds no key for it; nothing is written then. A
+        process with no operators' project at all (a local stack with no
+        client id for it) writes the entry with no link and logs it: nobody
+        signs in on it, as nobody signs in on a local stack with no key. A
+        rerun with the same arguments changes nothing but a missing link or
+        one the project moved, so an entry written before the project
+        existed is linked by granting it again."""
         ...
 
     @abstractmethod
