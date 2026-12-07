@@ -67,12 +67,12 @@ or not at all.
 
 `build_loop` in `workers/maintenance/src/acme/workers/maintenance/main.py`
 wires them, and `_sweep_once` in `loop.py` beside it runs them. Each
-deletes a batch at most (`worker_purge_batch`, 1,000 by default; the
-media purge's own batch is `MEDIA_PURGE_BATCH`, 100, in `container.py`)
+deletes a batch at most (`worker_purge_batch`; the media purge's own
+batch is `MEDIA_PURGE_BATCH` in `container.py`, the media options' own)
 and runs again while a batch comes back full and the pass's budget
-lasts. The retentions below are the settings' defaults
-(`ACME_<FIELD>`), or the options' when no setting names one; a
-deployed environment may set its own, which step 5 of the skill reads.
+lasts. The retentions below are the options' defaults, which each
+setting (`ACME_<FIELD>`) reads as its own; a deployed environment may
+set its own, which step 5 of the skill reads.
 
 Across tenants, once a pass:
 
