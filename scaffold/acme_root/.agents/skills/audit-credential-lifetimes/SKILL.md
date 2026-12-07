@@ -51,9 +51,14 @@ file.
    (`services/api/src/acme/services/api/settings.py`) as the container
    passes them in (`services/api/src/acme/services/api/container.py`),
    not the options' own defaults, which can differ. Add every other
-   proof the code trusts: the identity provider's webhook signature
-   (read at `services/api/src/acme/services/api/gateway/webhooks.py`,
-   checked in `integrations/src/acme/integrations/identity/deliveries.py`),
+   proof the code trusts: the identity provider's two webhook
+   signatures, the customers' project's at `POST /webhooks/identity`,
+   checked with `ACME_WORKOS_WEBHOOK_SECRET`, and the operators'
+   project's at `POST /webhooks/identity/operators`, checked with
+   `ACME_WORKOS_OPERATORS_WEBHOOK_SECRET` (both read at
+   `services/api/src/acme/services/api/gateway/webhooks.py`, routed in
+   `services/api/src/acme/services/api/routers/webhooks.py`, and checked in
+   `integrations/src/acme/integrations/identity/deliveries.py`),
    and the identity provider's own session behind a sign-in (ended at
    sign-out, `provider_logout_url` in
    `om/src/acme/om/tenancy/impl/shared.py`). Each goes in the
@@ -81,9 +86,12 @@ file.
      is reconnecting.
    - Worker: a work item runs under a context the claim mints
      (`claim` in `om/src/acme/om/work/impl/manager.py`, through the
-     tenancy manager's `service_context`), and a delivery from the
-     identity provider is applied under its org's service context
-     (`workers/maintenance/src/acme/workers/maintenance/deliveries.py`);
+     tenancy manager's `service_context`). A delivery of the customers'
+     identity project is applied under its org's service context, and
+     one of the operators' project at the system scope, where it ends
+     operator tokens (`OperatorIdentityDeliveriesImpl`, which calls the
+     manager's `end_operator_tokens`), both in
+     `workers/maintenance/src/acme/workers/maintenance/deliveries.py`;
      read whether a handler (the deletions in `accounts.py` beside it)
      checks the actor's credential, membership, or role again when it
      runs, or acts on what the request knew when it enqueued.
