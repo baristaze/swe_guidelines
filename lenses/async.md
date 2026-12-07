@@ -1037,3 +1037,31 @@ may; a kind a person starts that says nothing of a second start.
 **Severity.** high
 
 **Shape.** `scaffold/acme_root/om/src/acme/om/orchestrations/impl/manager.py`
+
+## ASY-40 A process holds only the credentials its work uses
+
+**Principle.** A process's own credentials are placed per process. Each
+reaches only the processes whose work uses it, so what a broken process
+can do is what it holds. A credential only the migration uses, such as
+the login that owns the tables, reaches the task that migrates alone. A
+secret only the receiving process checks, such as a webhook's signing
+secret, reaches that process alone. Where placement is not enough, a
+custodian may hold the credential (NET-38).
+
+**Source.** Infrastructure, Secrets.
+
+**Look for.** The credentials each deployed task and service is injected
+with, in the infrastructure code and in the local stack, beside the
+settings its process reads; a list merged into every process, and
+whether every process reads all of it.
+
+**Violation.** A credential injected into a process whose code never
+reads it, such as the migration's login in a serving process, or a
+webhook's signing secret in a worker that takes the deliveries from a
+queue; a list merged into every process that carries a credential only
+one of them uses.
+
+**Severity.** high
+
+**Shape.**
+`scaffold/acme_root/deployment/terraform/modules/environment/main.tf`

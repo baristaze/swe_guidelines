@@ -158,6 +158,7 @@ These are the invariants. Each links the section that states it.
   - [How It Starts and Where It Goes](#how-it-starts-and-where-it-goes)
   - [Web Services as Scalability Units](#web-services-as-scalability-units)
   - [Domain Services vs App-Specific Services](#domain-services-vs-app-specific-services)
+  - [Custodian Services](#custodian-services)
   - [At a Glance](#at-a-glance)
   - [Stateless vs Stateful Services](#stateless-vs-stateful-services)
   - [Service Interfaces and Impls](#service-interfaces-and-impls)
@@ -1370,7 +1371,11 @@ its manager sets and lists in `MANAGER_OWNED_FIELDS`, so no caller
 writes it. The value is resolved for one operation and never enters an
 entity, a log, an audit payload, an error, or a subprocess's
 environment. The process's own credentials, injected at start, are
-another kind.
+another kind. Each reaches only the processes whose work uses it
+([`environment/`](scaffold/acme_root/deployment/terraform/modules/environment/)),
+so what a broken process can do is what it holds. One whose reach is
+far wider than its callers' use may live in a
+[custodian](#custodian-services).
 
 ### Feature Flags
 
@@ -1450,6 +1455,36 @@ An **app-specific service** serves one client app, `portal-web-svc`,
 composing domain services into the shape that app needs. It is thin, an
 app talks only to its own, and in one process it is a router module and
 its service impl.
+
+### Custodian Services
+
+`optional`
+
+A service split off for load is a scalability unit. A **custodian** is
+split off for authority. It holds one credential whose reach is far
+wider than its callers' use, such as a payment provider's key that acts
+for every tenant. It exposes only the operations its callers use,
+through the typed client of the interface they already call, so no
+caller changes. A process broken into then holds those operations,
+never the key.
+
+A custodian has no route at the gateway. It takes calls only under the
+[internal credential](#intra-service-communication), acts for the
+tenant that credential names, and holds no other credential. It owns no
+namespace, signs no one in, and forwards no request as it came: each
+call is an operation the interface names, which the custodian builds
+itself.
+
+It is earned in order. First, narrow the credential at its issuer: a
+scoped, short-lived, or per-tenant token. Then place it
+([Secrets](#secrets)). A custodian comes only when neither is enough,
+and a process that would hold the credential answers the internet or
+reads what the system does not trust, such as a file a tenant uploads.
+
+Its cost is a hop, a deploy unit, and a failure its callers handle as
+the provider's own outage. A call on a hot path pays the most. So a
+custodian is a recorded decision. It is no proxy for every outside call,
+and no second authority.
 
 ### At a Glance
 
