@@ -74,7 +74,6 @@ LOCAL_DEFAULT_SERVES_THE_CLOUD = {
     "workos_operators_webhook_secret": "the API's alone: the worker applies what it checked",
     "version": "the image carries it",
     "metrics_host": "the collector sidecar shares the task's network namespace; 127.0.0.1 serves",
-    "metrics_port": "9464, the port the service module tells the sidecar to scrape",
     "worker_id": "maintenance-<hostname>-<pid>, the key the loop heartbeats under",
     "worker_lane": "the default lane is the one lane",
     "worker_tenant_cap": "no cap until a lane's tenants crowd each other",
