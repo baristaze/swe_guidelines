@@ -38,6 +38,7 @@ from acme.services.api.types.tenancy import (
     OperatorDeviceTokenRequest,
     OrgDeletedView,
     OrgView,
+    RetentionView,
     SignedOutView,
     SignInCallbackRequest,
     SignInStartRequest,
@@ -82,8 +83,9 @@ def login_view(issued: IssuedLogin) -> IssuedLoginView:
 
 
 class TenancyServiceImpl(TenancyServiceInterface):
-    def __init__(self, tenancy: TenancyManagerInterface) -> None:
+    def __init__(self, tenancy: TenancyManagerInterface, retention: RetentionView) -> None:
         self._tenancy = tenancy
+        self._retention = retention
 
     async def start_sign_in(
         self, rctx: RequestContext, body: SignInStartRequest
@@ -194,6 +196,9 @@ class TenancyServiceImpl(TenancyServiceInterface):
 
     async def get_org(self, ctx: TenantContext) -> OrgView:
         return OrgView.model_validate(await self._tenancy.org.get_org(ctx))
+
+    async def get_retention(self, ctx: TenantContext) -> RetentionView:
+        return self._retention
 
     async def delete_org(self, ctx: TenantContext, body: DeleteOrgRequest) -> OrgDeletedView:
         return OrgDeletedView.model_validate(await self._tenancy.org.delete_org(ctx, body.name))

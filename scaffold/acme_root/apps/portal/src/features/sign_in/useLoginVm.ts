@@ -20,7 +20,7 @@ export function useLoginVm({ arrivedSignedOut = false }: { arrivedSignedOut?: bo
   const [justSignedOut] = useState(() => takeSignedOut() || arrivedSignedOut);
   // Read once too: a tab whose account was just deleted says so, and waits.
   const [accountDeleted] = useState(() => takeAccountDeleted());
-  const wait = justSignedOut || accountDeleted;
+  const wait = justSignedOut || accountDeleted !== null;
 
   const go = useCallback(async () => {
     setError(null);

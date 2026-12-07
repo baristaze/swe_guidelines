@@ -7,9 +7,17 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
-from acme.infra.impl.settings import CLOUD_ENVIRONMENTS, InfraSettings
+from acme.infra.impl.settings import (
+    CLOUD_ENVIRONMENTS,
+    DAY,
+    SECOND,
+    InfraSettings,
+    option_default,
+)
 from acme.integrations.settings import IntegrationsSettings
+from acme.om.root import TenancyOptions
 from acme.om.storage.settings import StorageSettings
+from acme.om.tenancy.rules import MAX_OPERATOR_TOKEN_TTL
 
 LOCAL_LOGIN_MINT_ENVIRONMENTS = frozenset({"local", "test"})
 """Where the local mint may be on. Anywhere else it is refused at boot, the
@@ -90,15 +98,25 @@ class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
     # How long a sign-in lasts before it must be exchanged for a session, and
     # how long a session lasts: from its exchange, whatever it is used for
     # (the absolute lifetime), and from its last use (the idle one). A
-    # session ends at whichever passes first: 30 days from its exchange, or 14
-    # days without a request (ADR 0063).
-    login_lifetime_seconds: int = Field(default=600, gt=0)
-    auth_session_lifetime_seconds: int = Field(default=2592000, gt=0)
-    auth_session_idle_lifetime_seconds: int = Field(default=1209600, gt=0)
+    # session ends at whichever passes first (ADR 0063). Each default is the
+    # tenancy options' own.
+    login_lifetime_seconds: int = Field(
+        default=option_default(TenancyOptions, "login_ttl", SECOND), gt=0
+    )
+    auth_session_lifetime_seconds: int = Field(
+        default=option_default(TenancyOptions, "auth_session_ttl", SECOND), gt=0
+    )
+    auth_session_idle_lifetime_seconds: int = Field(
+        default=option_default(TenancyOptions, "auth_session_idle_ttl", SECOND), gt=0
+    )
     # The longest an operator token lives, and what the operators' sign-in
     # and a mint that names no lifetime give. An hour at most, whoever mints
     # it.
-    operator_token_max_lifetime_seconds: int = Field(default=3600, gt=0, le=3600)
+    operator_token_max_lifetime_seconds: int = Field(
+        default=option_default(TenancyOptions, "operator_token_ttl", SECOND),
+        gt=0,
+        le=MAX_OPERATOR_TOKEN_TTL // SECOND,
+    )
     # Where a sign-in at the identity provider may come back to: this
     # environment's portal callback. A deployed environment names its own
     # and nothing else, over https, never a local address; the local stack
@@ -124,7 +142,19 @@ class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
     # local or test environment. No route reaches it (ADR 0104).
     local_login_mint: bool = False
     # How long an invitation's link works, from its send or resend.
-    invitation_lifetime_days: int = Field(default=7, ge=1, le=30)
+    invitation_lifetime_days: int = Field(
+        default=option_default(TenancyOptions, "invitation_ttl_days"), ge=1, le=30
+    )
+    # How long a deleted org's rows are kept before the sweep purges them.
+    # The worker purges on it and the API tells it, so both read this one
+    # variable.
+    tenancy_retention_days: int = Field(
+        default=option_default(TenancyOptions, "retention", DAY), gt=0
+    )
+    # How many days the database's backups hold what was deleted: the
+    # deployment's number, which it sets from its database module. 0, the
+    # local stack's, keeps no backups.
+    backup_retention_days: int = Field(default=0, ge=0)
     # The interactive API docs and the OpenAPI document, served locally for
     # a developer. A deployed environment turns them off: the document is in
     # the repository, and a production edge has no use for a console.

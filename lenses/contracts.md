@@ -196,22 +196,39 @@ outside a root, and the peer taken by an interface; the rest is judged.
 
 **Principle.** A manager that has tunables (a default page size, a lease
 length, a threshold) takes a small frozen options object in its
-constructor, built once at boot from settings.
+constructor, built once at boot from settings. Each tunable number has
+one home, and every other place reads it there. A manager's lives in
+its options class's default, and the setting that overrides it takes
+its default from that class and keeps only its bounds. A number no
+options class holds lives where the deployment sets it, and a process
+takes it as a setting. A client reads a server's or a deployment's
+number from the API or its `config.json`.
 
-**Source.** Interfaces, Injectability.
+**Source.** Interfaces, Injectability; Cross-Cutting Conventions,
+Configuration.
 
 **Look for.** Constructor parameters that carry numbers, durations, or
 limits; module-level constants inside impls that differ between
-deployments; whether the options object is frozen and built once.
+deployments; whether the options object is frozen and built once; each
+settings field the container passes into an options object, and where
+its default comes from; a number a client, a deployment, or
+`.env.example` writes again.
 
 **Violation.** A tunable is a hard-coded constant that differs between
 deployments; tunables arrive as loose positional numbers instead of one
-options object; an options object is mutable or is rebuilt per call.
+options object; an options object is mutable or is rebuilt per call; a
+setting's default repeats the default of the options field it fills; a
+client writes a server's or a deployment's number (a retention, a
+lifetime) instead of reading it; a deployment sets a value that only
+restates a setting's default; `.env.example` shows a number no test
+holds to its setting's default.
 
 **Severity.** medium
 
 **Check.** `arch-check` decides the loose number in a manager
-constructor; the rest is judged.
+constructor, and a setting's numeric default where a container passes
+the setting into an options field that has a default of its own; the
+rest is judged.
 
 ## CON-08 Cycles are broken above the managers
 

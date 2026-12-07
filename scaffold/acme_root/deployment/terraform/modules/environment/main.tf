@@ -13,6 +13,12 @@ locals {
   # The company site is made only when it has a name (see the site below).
   site_enabled = var.site_domain_name != ""
 
+  # The port each serving process listens on in its task, said once: the
+  # process reads it as a setting, and its target, scrape, and health check
+  # use the same.
+  api_port                 = 8000
+  maintenance_metrics_port = 9464
+
   # What the migrate task does to a database is decided by these files alone:
   # the migrations, and the runner and the logins code the migrate command
   # imports. deployment/migration-inputs.json names them, and
@@ -378,8 +384,8 @@ module "api" {
   desired_count      = var.api_desired_count
   cpu                = var.api_cpu
   memory             = var.api_memory
-  port               = 8000
-  metrics_port       = 8000
+  port               = local.api_port
+  metrics_port       = local.api_port
   target_group_arn   = module.load_balancer.target_group_arn
   policy_arns        = local.process_policies
 
@@ -403,7 +409,7 @@ module "api" {
     ACME_ADMISSION_LIMIT_WRITES = tostring(local.admission_limit_writes)
     ACME_ADMISSION_LIMIT_HOLDS  = tostring(local.admission_limit_holds)
     ACME_HOST                   = "0.0.0.0"
-    ACME_PORT                   = "8000"
+    ACME_PORT                   = tostring(local.api_port)
     # The portal calls the API same-origin and needs none of this; a tab
     # opened before its config named the same origin still calls the API's
     # own name until it reloads, so the portal's origin stays in the list,
@@ -411,6 +417,9 @@ module "api" {
     ACME_CORS_ORIGINS = jsonencode(concat(["https://${var.app_domain_name}"], var.cors_origins))
     # The edge serves the API and liveness; the interactive docs are local.
     ACME_INTERACTIVE_DOCS = "false"
+    # What the API tells a person about to delete: the backups hold it this
+    # long, as the database module keeps them.
+    ACME_BACKUP_RETENTION_DAYS = tostring(module.database.backup_retention_days)
     # The load balancer lives in the VPC, so its X-Forwarded-For names the
     # client, or, for a request through the portal's distribution, the edge;
     # the edge secret then names the client one hop further in.
@@ -419,7 +428,7 @@ module "api" {
 
   health_check_command = [
     "CMD-SHELL",
-    "python -c \"import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz').status == 200 else 1)\"",
+    "python -c \"import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${local.api_port}/healthz').status == 200 else 1)\"",
   ]
 
   # The migration runs inside the apply, before the roll, whenever one of its
@@ -468,7 +477,7 @@ module "maintenance" {
   desired_count      = var.maintenance_desired_count
   cpu                = var.maintenance_cpu
   memory             = var.maintenance_memory
-  metrics_port       = 9464
+  metrics_port       = local.maintenance_metrics_port
   policy_arns        = local.process_policies
 
   # The worker deletes a deleted account's person at WorkOS, through the
@@ -481,6 +490,7 @@ module "maintenance" {
   # the issuer of the events it applies: the API checked their signature.
   environment_variables = merge(local.process_environment, {
     ACME_SERVICE_NAME               = "maintenance"
+    ACME_METRICS_PORT               = tostring(local.maintenance_metrics_port)
     ACME_IDENTITY_PROVIDER          = "workos"
     ACME_WORKOS_CLIENT_ID           = var.workos_client_id
     ACME_WORKOS_OPERATORS_CLIENT_ID = var.workos_operators_client_id
@@ -490,7 +500,7 @@ module "maintenance" {
   # loop's last beat, held in memory; the probe boots nothing.
   health_check_command = [
     "CMD-SHELL",
-    "python -c \"import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9464/healthz').status == 200 else 1)\"",
+    "python -c \"import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${local.maintenance_metrics_port}/healthz').status == 200 else 1)\"",
   ]
 
   deployment_maximum_percent         = 100

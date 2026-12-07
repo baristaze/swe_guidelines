@@ -38,6 +38,7 @@ from acme.services.api.types.tenancy import (
     OperatorDeviceTokenRequest,
     OrgDeletedView,
     OrgView,
+    RetentionView,
     SignedOutView,
     SignInCallbackRequest,
     SignInStartRequest,
@@ -133,6 +134,12 @@ class TenancyServiceInterface(ABC):
 
     @abstractmethod
     async def get_org(self, ctx: TenantContext) -> OrgView: ...
+
+    @abstractmethod
+    async def get_retention(self, ctx: TenantContext) -> RetentionView:
+        """How long a deleted org and its backups are kept, as this
+        deployment sets them."""
+        ...
 
     @abstractmethod
     async def delete_org(self, ctx: TenantContext, body: DeleteOrgRequest) -> OrgDeletedView:

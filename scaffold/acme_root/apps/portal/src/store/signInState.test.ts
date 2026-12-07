@@ -64,9 +64,9 @@ describe("an account deleted in this tab", () => {
 
   it("is said once on the page the browser lands on, across the provider's round trip", () => {
     const storage = memory();
-    expect(takeAccountDeleted(storage)).toBe(false);
-    noteAccountDeleted(storage);
-    expect(takeAccountDeleted(storage)).toBe(true);
-    expect(takeAccountDeleted(storage)).toBe(false);
+    expect(takeAccountDeleted(storage)).toBeNull();
+    noteAccountDeleted("Gone now.", storage);
+    expect(takeAccountDeleted(storage)).toBe("Gone now.");
+    expect(takeAccountDeleted(storage)).toBeNull();
   });
 });

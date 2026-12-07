@@ -1,6 +1,5 @@
 import { Button, Card, ErrorText, Muted, TextField } from "../../design/kit";
 import { tokens } from "../../design/tokens";
-import { GONE_LINE } from "./deleteAccountModel";
 import type { DeleteAccountVm } from "./useDeleteAccountVm";
 
 /** The last card of Settings: the person deletes their own account. */
@@ -10,7 +9,7 @@ export function DeleteAccountCard({ vm }: { vm: DeleteAccountVm }) {
       <div style={{ display: "grid", gap: tokens.space.md }} data-delete-account>
         <Muted>
           Your account, your personal org with its files, and your place in every team org are deleted.{" "}
-          {GONE_LINE} There is no undo. What you made in a team org stays with that team, shown as a former member&apos;s.
+          {vm.gone} There is no undo. What you made in a team org stays with that team, shown as a former member&apos;s.
         </Muted>
         {vm.open ? (
           <form

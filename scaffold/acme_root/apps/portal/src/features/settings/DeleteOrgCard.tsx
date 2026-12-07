@@ -1,6 +1,5 @@
 import { Button, Card, ErrorText, Muted, TextField } from "../../design/kit";
 import { tokens } from "../../design/tokens";
-import { ORG_GONE_LINE } from "./deleteOrgModel";
 import type { DeleteOrgVm } from "./useDeleteOrgVm";
 
 /** An owner deletes their team org, for everyone in it. Shown to owners of a
@@ -11,7 +10,7 @@ export function DeleteOrgCard({ vm }: { vm: DeleteOrgVm }) {
     <Card title="Delete this organization" id="delete-organization">
       <div style={{ display: "grid", gap: tokens.space.md }} data-delete-org>
         <Muted>
-          Everyone in {vm.name} loses it now: its files, its members, and their keys. {ORG_GONE_LINE} There is no
+          Everyone in {vm.name} loses it now: its files, its members, and their keys. {vm.gone} There is no
           undo. You land in your personal org.
         </Muted>
         {vm.open ? (

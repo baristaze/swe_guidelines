@@ -428,6 +428,73 @@ def test_an_infra_impl_named_for_a_secrets_manager_is_not_con_07(tmp_path):
     assert (code, found) == (0, [])
 
 
+TASKS_OPTIONS = (
+    "class TasksOptions(OmBase):\n"
+    "    retention: timedelta = timedelta(days=30)\n"
+    "    purge_batch: int = Field(default=1000, gt=0)\n"
+    "    budget: RateLimit\n"
+    "    cap: int | None = Field(gt=0)\n"
+)
+
+TASKS_CONTAINER = (
+    "def tasks_options(settings: WorkerSettings) -> TasksOptions:\n"
+    "    batch = settings.purge_batch\n"
+    "    return TasksOptions(\n"
+    "        retention=timedelta(days=settings.retention_days),\n"
+    "        purge_batch=batch,\n"
+    "        budget=RateLimit(limit=settings.budget_limit),\n"
+    "        cap=settings.cap or None,\n"
+    "    )\n"
+)
+
+
+def con_07_settings(fields: str) -> dict[str, str]:
+    return {
+        f"{OM}/tasks/impl/manager.py": TASKS_OPTIONS,
+        f"{WORKER}/container.py": TASKS_CONTAINER,
+        f"{WORKER}/settings.py": f"class WorkerSettings(BaseSettings):\n{fields}",
+    }
+
+
+def test_a_setting_that_reads_its_options_default_passes_con_07(tmp_path):
+    fields = (
+        '    retention_days: int = Field(default=option_default(TasksOptions, "retention", DAY), gt=0)\n'
+        '    purge_batch: int = Field(default=option_default(TasksOptions, "purge_batch"), gt=0)\n'
+        "    budget_limit: int = Field(default=600, gt=0)\n"
+        "    cap: int = 0\n"
+        "    port: int = 8000\n"
+    )
+    code, found, _ = run(tmp_path, "CON-07", con_07_settings(fields))
+    assert (code, found) == (0, [])
+
+
+@pytest.mark.parametrize(
+    ("field", "line"),
+    [
+        ("retention_days", "    retention_days: int = Field(default=30, gt=0)\n"),
+        ("retention_days", "    retention_days: int = 30\n"),
+        ("purge_batch", "    purge_batch: int = Field(1000, gt=0)\n"),
+    ],
+)
+def test_a_setting_that_repeats_its_options_default_is_con_07(tmp_path, field, line):
+    """Read directly, or through a local name the container assigned from
+    the setting: either way the literal is a second home for the number."""
+    code, found, messages = run(tmp_path, "CON-07", con_07_settings(line))
+    assert (code, found) == (1, [("CON-07", f"{WORKER}/settings.py", 2)])
+    assert f"WorkerSettings.{field} defaults to" in messages[0]
+    assert "TasksOptions." in messages[0]
+
+
+def test_a_setting_read_through_the_container_is_con_07(tmp_path):
+    files = con_07_settings("    retention_days: int = Field(default=30, gt=0)\n")
+    files[f"{WORKER}/main.py"] = (
+        "def build(container):\n    return TasksOptions(retention=timedelta(days=container.settings.retention_days))\n"
+    )
+    files[f"{WORKER}/container.py"] = ""
+    code, found, _ = run(tmp_path, "CON-07", files)
+    assert (code, found) == (1, [("CON-07", f"{WORKER}/settings.py", 2)])
+
+
 # --- CON-08
 
 

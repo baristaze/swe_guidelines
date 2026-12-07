@@ -3,6 +3,7 @@ exists: created with mode 0600, in a directory created with mode 0700, not
 made readable first and locked down after."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -85,3 +86,17 @@ def test_the_environments_token_never_goes_to_the_files_api(
         "https://other.example.test",
         "key_ci",
     )
+
+
+def test_env_example_shows_the_clients_defaults() -> None:
+    """A copied `.env` pins what `.env.example` shows, so it shows the
+    command line's own defaults."""
+    root = next(p for p in Path(__file__).resolve().parents if (p / ".env.example").is_file())
+    shown = dict(
+        re.findall(r"^#?(ACME_HTTP_[A-Z_]+)=(\S+)$", (root / ".env.example").read_text(), re.M)
+    )
+    assert {name: float(value) for name, value in shown.items()} == {
+        "ACME_HTTP_TIMEOUT_SECONDS": config.DEFAULT_TIMEOUT_SECONDS,
+        "ACME_HTTP_RETRIES": config.DEFAULT_RETRIES,
+        "ACME_HTTP_RETRY_BACKOFF_SECONDS": config.DEFAULT_BACKOFF_SECONDS,
+    }

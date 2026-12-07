@@ -130,6 +130,7 @@ from acme.services.api.types.tenancy import (
     OrgDeletedView,
     OrgPageView,
     OrgView,
+    RetentionView,
     SignedOutView,
     SignInCallbackRequest,
     SignInStartRequest,
@@ -282,6 +283,13 @@ async def update_my_identity(
 @router.get("/orgs/current", response_model=OrgView)
 async def current_org(ctx: Ctx, tenancy: TenancyService) -> OrgView:
     return await tenancy.get_org(ctx)
+
+
+# What a deletion keeps, and for how long, as this deployment sets it: the
+# portal says it before an org or an account is deleted.
+@router.get("/retention", response_model=RetentionView)
+async def retention(ctx: Ctx, tenancy: TenancyService) -> RetentionView:
+    return await tenancy.get_retention(ctx)
 
 
 # The caller's team org, gone for everyone in it, and the owner's session

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@acme/client";
-import { confirms, GONE_LINE, listed, ownedAlone, refusalText, strandedHere } from "./deleteAccountModel";
+import { confirms, days, goneLine, listed, ownedAlone, refusalText, strandedHere } from "./deleteAccountModel";
 
 const ajax = { id: "o1", name: "Ajax", slug: "ajax" };
 const globex = { id: "o2", name: "Globex", slug: "globex" };
@@ -17,8 +17,12 @@ describe("delete account model", () => {
     expect(confirms("bob@example.test", undefined)).toBe(false);
   });
 
-  it("says what becomes of the data, backups included", () => {
-    expect(GONE_LINE).toBe("Gone now, and gone from backups within 7 days.");
+  it("says what becomes of the data, backups included, in the server's numbers", () => {
+    expect(goneLine({ org_days: 30, backup_days: 7 })).toBe("Gone now, and gone from backups within 7 days.");
+    expect(goneLine({ org_days: 30, backup_days: 1 })).toBe("Gone now, and gone from backups within 1 day.");
+    expect(goneLine({ org_days: 30, backup_days: null })).toBe("Gone now.");
+    expect(goneLine(undefined)).toBe("Gone now.");
+    expect([days(1), days(14)]).toEqual(["1 day", "14 days"]);
   });
 
   it("names every org the person is the last owner of, and both ways out", () => {

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { OwnedOrg, tenancy } from "@acme/client";
 import { forgetAuthSession } from "../../app/forgetAuthSession";
-import { useDeleteAccount } from "../../queries/tenancy";
+import { useDeleteAccount, useRetention } from "../../queries/tenancy";
 import { noteAccountDeleted, noteSignedOut } from "../../store/signInState";
 import { deleteAccount } from "./deleteAccount";
-import { confirms, strandedHere } from "./deleteAccountModel";
+import { confirms, goneLine, strandedHere } from "./deleteAccountModel";
 
 /** The "Delete my account" card: the person opens it, types their email,
  * and confirms. The deletion leaves the portal: the browser goes to the
@@ -12,6 +12,7 @@ import { confirms, strandedHere } from "./deleteAccountModel";
  * gone. A refusal stays on the card, said in one line. */
 export function useDeleteAccountVm(me: tenancy.MeView | undefined) {
   const remove = useDeleteAccount();
+  const gone = goneLine(useRetention().data);
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export function useDeleteAccountVm(me: tenancy.MeView | undefined) {
       remove: () =>
         remove.mutateAsync({ email: typed, return_to: `${window.location.origin}/signed-out` }),
       note: () => {
-        noteAccountDeleted();
+        noteAccountDeleted(gone);
         noteSignedOut();
       },
       forget: forgetAuthSession,
@@ -40,6 +41,7 @@ export function useDeleteAccountVm(me: tenancy.MeView | undefined) {
 
   return {
     email,
+    gone,
     open,
     start: () => setOpen(true),
     cancel: () => {

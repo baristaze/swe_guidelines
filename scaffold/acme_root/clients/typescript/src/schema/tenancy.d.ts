@@ -587,6 +587,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retention */
+        get: operations["retention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/users": {
         parameters: {
             query?: never;
@@ -668,9 +685,9 @@ export interface components {
         /**
          * AccountDeletedView
          * @description The account is gone: `deleted_at` is when. The database's backups
-         *     still hold it until they expire, seven days on. `provider_logout_url` is
-         *     where the browser goes next, as on a sign-out; null when the sign-in
-         *     left no session there.
+         *     still hold it until they expire, the retention's `backup_days` on.
+         *     `provider_logout_url` is where the browser goes next, as on a sign-out;
+         *     null when the sign-in left no session there.
          */
         AccountDeletedView: {
             /**
@@ -1208,6 +1225,20 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
+        };
+        /**
+         * RetentionView
+         * @description How long this deployment keeps what a person deletes, so a client
+         *     says it and never writes the number itself. A deleted org's rows are
+         *     kept `org_days`, then purged; the database's backups hold what was
+         *     deleted or purged `backup_days` more. `backup_days` is null where the
+         *     deployment keeps no backups.
+         */
+        RetentionView: {
+            /** Backup Days */
+            backup_days: number | null;
+            /** Org Days */
+            org_days: number;
         };
         /**
          * SignInCallbackRequest
@@ -2999,6 +3030,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SsoLinkView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retention: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-app"?: string | null;
+                "x-app-version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionView"];
                 };
             };
             /** @description Validation Error */

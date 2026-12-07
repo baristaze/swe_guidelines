@@ -2976,8 +2976,20 @@ entity. A release toggle or a kill switch is a [feature
 flag](#feature-flags), declared in code and evaluated through its
 infra interface.
 
+A tunable number has one home, and every other place reads it there. A
+manager's tunable is the default of its frozen options object
+([Injectability](#injectability)). A setting that lets an environment
+change it takes its default from that options class, and keeps only its
+bounds. A number no options class holds, like how long the database's
+backups last, lives where the deployment sets it, and a process that
+needs it reads it as a setting. A client never writes a server's or a
+deployment's number: it reads it from the API or from its
+`config.json`. `.env.example` is the one copy that cannot read, so a
+test holds each number it shows to its setting's default.
+
 > **Principle:** One settings object per process, read once at boot.
-> Backends are chosen there; nothing below reads the environment.
+> Backends are chosen there; nothing below reads the environment. Each
+> tunable number lives in one place.
 
 ### The App Container
 

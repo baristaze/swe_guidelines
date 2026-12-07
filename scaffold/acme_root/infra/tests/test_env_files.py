@@ -10,6 +10,7 @@ of the repository's files, with a probe in place of the real commands.
 """
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -214,3 +215,20 @@ def test_the_telemetry_job_seeds_on_a_runner_with_no_git_identity(tmp_path: Path
     assert done.returncode == 0, done.stderr
     local, domain = job_env["SEED_EMAIL"].split("@")
     assert f"--email {local}+acme+local+ajax@{domain}" in ran[0]
+
+
+def test_every_port_env_example_shows_is_the_compose_default() -> None:
+    """The compose files name each port knob with its default; `.env.example`
+    shows the same number, since a copied `.env` pins it. One that differs
+    would move the port the stack's other files expect."""
+    shown = dict(
+        re.findall(r"^#?([A-Z][A-Z0-9_]*)=([0-9]+)\s*$", (ROOT / ".env.example").read_text(), re.M)
+    )
+    defaults = {
+        (name, value)
+        for compose in sorted((ROOT / "deployment" / "local").glob("docker-compose*.yml"))
+        for name, value in re.findall(r"\$\{([A-Z][A-Z0-9_]*):-([0-9]+)\}", compose.read_text())
+    }
+    assert {name for name, _ in defaults} <= set(shown), "a compose knob .env.example does not show"
+    drifted = sorted((name, value, shown[name]) for name, value in defaults if shown[name] != value)
+    assert not drifted, f"(knob, compose default, .env.example): {drifted}"

@@ -49,8 +49,9 @@ file.
    (`TenancyOptions` in `impl/manager.py`).
    The values that apply are the settings
    (`services/api/src/acme/services/api/settings.py`) as the container
-   passes them in (`services/api/src/acme/services/api/container.py`),
-   not the options' own defaults, which can differ. Add every other
+   passes them in (`services/api/src/acme/services/api/container.py`):
+   each setting defaults to the options' own, and an environment may set
+   another. Add every other
    proof the code trusts: the identity provider's two webhook
    signatures, the customers' project's at `POST /webhooks/identity`,
    checked with `ACME_WORKOS_WEBHOOK_SECRET`, and the operators'

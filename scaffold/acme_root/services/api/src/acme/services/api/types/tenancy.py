@@ -229,12 +229,23 @@ class DeleteAccountRequest(RequestBody):
 
 class AccountDeletedView(View):
     """The account is gone: `deleted_at` is when. The database's backups
-    still hold it until they expire, seven days on. `provider_logout_url` is
-    where the browser goes next, as on a sign-out; null when the sign-in
-    left no session there."""
+    still hold it until they expire, the retention's `backup_days` on.
+    `provider_logout_url` is where the browser goes next, as on a sign-out;
+    null when the sign-in left no session there."""
 
     deleted_at: datetime
     provider_logout_url: str | None = None
+
+
+class RetentionView(View):
+    """How long this deployment keeps what a person deletes, so a client
+    says it and never writes the number itself. A deleted org's rows are
+    kept `org_days`, then purged; the database's backups hold what was
+    deleted or purged `backup_days` more. `backup_days` is null where the
+    deployment keeps no backups."""
+
+    org_days: int
+    backup_days: int | None
 
 
 class DeleteOrgRequest(RequestBody):

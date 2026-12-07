@@ -2,9 +2,16 @@
 // it lets the owner go on. The owner types the org's name to say they mean
 // it; the server checks the same, forgiving surrounding space and nothing else.
 import type { tenancy } from "@acme/client";
+import { days } from "./deleteAccountModel";
 
-/** What happens to an org's data, said before it is deleted. */
-export const ORG_GONE_LINE = "Its data is kept for 30 days, then purged, and gone from backups 7 days after that.";
+/** What happens to an org's data, said before it is deleted. Both numbers
+ * are the server's, read from the API; until they come it says nothing. */
+export function orgGoneLine(retention: tenancy.RetentionView | undefined): string {
+  if (!retention) return "";
+  const kept = `Its data is kept for ${days(retention.org_days)}, then purged`;
+  const backups = retention.backup_days;
+  return backups ? `${kept}, and gone from backups ${days(backups)} after that.` : `${kept}.`;
+}
 
 /** Only an owner deletes an org, and only a team org: a personal org goes
  * with its person's account. */

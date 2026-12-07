@@ -25,6 +25,7 @@ from acme.services.api.gateway.ratelimit import RateLimit, RateLimitOptions, Ref
 from acme.services.api.services import ServicesInterface
 from acme.services.api.services.impl.root import build_services
 from acme.services.api.settings import ApiSettings
+from acme.services.api.types.tenancy import RetentionView
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +67,16 @@ def tenancy_options(settings: ApiSettings) -> TenancyOptions:
         sign_out_return_uris=tuple(settings.sign_out_return_uris),
         local_login_mint=settings.local_login_mint,
         invitation_ttl_days=settings.invitation_lifetime_days,
+        retention=timedelta(days=settings.tenancy_retention_days),
+    )
+
+
+def retention_view(settings: ApiSettings) -> RetentionView:
+    """What the API tells a client a deletion keeps: the tenancy retention
+    the worker purges on, and the backups the deployment keeps."""
+    return RetentionView(
+        org_days=settings.tenancy_retention_days,
+        backup_days=settings.backup_retention_days or None,
     )
 
 
@@ -186,6 +197,7 @@ class AppContainer:
             infra,
             integrations,
             timedelta(seconds=settings.realtime_head_max_age_seconds),
+            retention_view(settings),
         )
         return cls(
             settings,
