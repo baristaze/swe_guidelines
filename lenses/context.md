@@ -772,7 +772,9 @@ routes in place of an auth session; an unverified address admitted, or
 an identity keyed on an email the provider may reassign; a second auth
 session or membership model for federated users; a tenant manager that
 branches on the provider; no twin, so the tests cannot sign in without
-the network (the twin itself is DEL-05).
+the network (the twin itself is DEL-05). (The operators' sign-in, which
+finds an operator by issuer and subject alone and creates nothing, is
+CTX-38.)
 
 **Severity.** high
 
