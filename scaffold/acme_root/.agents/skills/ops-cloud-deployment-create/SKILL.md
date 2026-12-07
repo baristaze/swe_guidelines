@@ -40,6 +40,15 @@ administrator profile, the Identity Center profile an operator signs in
 with, the three public names, and the error tracker. Read it first and
 say what it names.
 
+The environment root's `variables.tf`
+(`deployment/terraform/environments/<staging | prod>/`) holds the two
+WorkOS client ids: `workos_client_id`, the Acme App's, and
+`workos_operators_client_id`, the Acme Operators application's in the
+WorkOS environment `operators-<env>`. Neither is a secret. The real run
+refuses while either is still its `_PLACEHOLDER` default, so read both
+first, and ask the person to set any placeholder to the deployment's
+own id before the run starts.
+
 The script also needs `OWNER_EMAIL` and `ALARM_EMAIL` (as environment
 variables or as `--owner-email`, `--alarm-email`), and
 `CLOUDFLARE_API_TOKEN` as an environment variable only: a token that
@@ -108,8 +117,11 @@ the names of what was written and never a value.
 
 1. Read `deployment/cloud/environments.json` and name the account, the
    region, the three public names, and the error tracker's url, org, and
-   project, or that it names none. Verify the administrator profile
-   as Role and credential states. Check the GitHub login.
+   project, or that it names none. Read `workos_client_id` and
+   `workos_operators_client_id` in the environment root's
+   `variables.tf`, and name each, or ask for the real id where one is
+   still a placeholder. Verify the administrator profile as Role and
+   credential states. Check the GitHub login.
 2. Run the script, in dry mode first when `--dry-run` was given, or
    when it is the first time this environment is created. The script
    is not among this skill's tools, so every run asks the person
@@ -189,8 +201,9 @@ the names of what was written and never a value.
      order above, because the first release waits for a replicated
      build.
    - The providers, printed for the person and never run by this
-     skill (step 7b). The first deploy makes three secrets holding
-     `off`: `acme/<env>/workos_api_key`, `workos_webhook_secret`, and
+     skill (step 7b). The first deploy makes five secrets holding
+     `off`: `acme/<env>/workos_api_key`, `workos_webhook_secret`,
+     `workos_operators_api_key`, `workos_operators_webhook_secret`, and
      `sentry_dsn`.
      After it, the person makes each value in the provider's dashboard
      and writes it under their own sign-in (`acme-staging`; in
@@ -204,10 +217,19 @@ the names of what was written and never a value.
      until the webhook endpoint below exists and is enabled.
      `workos_webhook_secret` is the signing secret of the endpoint
      `https://<api name>/webhooks/identity` in the WorkOS dashboard;
-     until it is set, the route refuses every delivery. `sentry_dsn`
-     is the DSN of the product's one project in the error tracker.
-     The values reach the API and the worker when their tasks next
-     start. Point the person to `docs/runbooks/providers/workos.md`
+     until it is set, the route refuses every delivery.
+     `workos_operators_api_key` is the API key of Acme Operators, the
+     application operators sign in through, in the WorkOS environment
+     `operators-<env>`; the grant task alone holds it, and refuses a
+     person's grant without it. `workos_operators_webhook_secret` is the
+     signing secret of the endpoint
+     `https://<api name>/webhooks/identity/operators`, made in
+     `operators-<env>`. The second bootstrap,
+     `acme-ops workos-bootstrap --environment operators-<env>`, proves
+     that key, reads that endpoint, and prints the operators'
+     environment's checks. `sentry_dsn` is the DSN of the product's one
+     project in the error tracker. The values reach the API, the
+     worker, and the grant task when their tasks next start. Point the person to `docs/runbooks/providers/workos.md`
      for the steps; never ask for a value in the conversation, and
      never run a `put-secret-value` yourself.
    - The grants, printed for the person and never run by this skill:
@@ -236,9 +258,10 @@ the names of what was written and never a value.
    not exist yet.
 
 5. Write the report. Its Next is the person's to run, never the
-   session's: the next run of Order acts on another account,
-   `grant-operator.yml` grants an operator, and the providers' secrets
-   are written under the person's own sign-in.
+   session's: the next run of Order acts on another account, the
+   providers' secrets are written under the person's own sign-in, and
+   only then does `grant-operator.yml` grant an operator, since a
+   person's grant is refused without the operators' key.
 
 ## What it never does
 
@@ -293,9 +316,9 @@ dry run's smoke test is "not yet".
 ## Next
 
 - <the next run of Order, or nothing>
-- Dispatch `grant-operator.yml` for the first operator, who runs `uv run acme-ops token --env <env> --identity operator` in their own terminal and signs in through the operators' WorkOS environment, which enrols the second factor at the first sign-in; grant the smoke identity and set `SMOKE_EMAIL`, so the next deploy runs the smoke test
+- The providers, after the first deploy: write workos_api_key, workos_webhook_secret, workos_operators_api_key, workos_operators_webhook_secret, and sentry_dsn under <sso profile | acme-prod-power>, run `acme-ops workos-bootstrap --environment <env> --apply` and `acme-ops workos-bootstrap --environment operators-<env>`, then roll or wait for the next deploy (docs/runbooks/providers/workos.md)
+- Then dispatch `grant-operator.yml` for the first operator, who runs `uv run acme-ops token --env <env> --identity operator` in their own terminal and signs in through the operators' WorkOS environment, which enrols the second factor at the first sign-in; grant the smoke identity and set `SMOKE_EMAIL`, so the next deploy runs the smoke test
 - Manual steps left: <the tracker's token in the env file, or none>
-- The providers, after the first deploy: write workos_api_key, workos_webhook_secret, workos_operators_api_key, workos_operators_webhook_secret, and sentry_dsn under <sso profile | acme-prod-power>, run `acme-ops workos-bootstrap` for the customers' and the operators' environments, then roll or wait for the next deploy (docs/runbooks/providers/workos.md)
 - Hand the administrator permission set back; every later skill runs
   under acme-<env>-investigate.
 ```
