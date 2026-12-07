@@ -996,31 +996,36 @@ and `scaffold/acme_root/services/api/src/acme/services/api/routers/leases.py`
 ## NET-38 A custodian holds a credential and exposes only what callers use
 
 **Principle.** A custodian is a service split off for authority, not
-load. It holds one credential whose reach is far wider than its callers'
-use, and exposes only the operations they use, through the typed client
-of the interface they already call. It has no gateway route, takes calls
+load. It holds one outside credential whose reach is far wider than its
+callers' use, and exposes only the operations they use, through the
+typed client they already call. It has no gateway route, takes calls
 only under the internal credential (NET-27), acts for the tenant that
-credential names, holds no other credential, owns no namespace, signs no
-one in, and forwards no request as it came. It is earned in order: the
-credential narrowed at its issuer, then placed (ASY-40), and a custodian
-only when neither is enough and a process that would hold it answers
-the internet or reads untrusted content. It is a recorded decision.
+credential names, owns no namespace, signs no one in, and forwards no
+request as it came. It holds no other outside credential; the system's
+own are not counted. It is earned only when the credential can be
+neither narrowed at its issuer nor placed (ASY-40) away from a process
+that answers the internet or reads untrusted content. It is a recorded
+decision.
 
 **Source.** The Network Layer, Custodian Services.
 
 **Look for.** A service whose work is to hold a credential: its routes
 at the gateway, the credentials it accepts and is injected with, and
-the entities it owns; how each operation picks its tenant and builds its
-call to the provider; the decision that records it, and whether the
-credential could be narrowed at its issuer or placed instead.
+the entities it owns; how each operation picks its tenant, reads the
+tenant's account at the provider, and builds its call to the provider;
+the decision that records it, and whether the credential could be
+narrowed at its issuer or placed instead.
 
 **Violation.** A custodian with a gateway route, or one that accepts a
 call under any credential but the internal one, such as a user's token;
-one that holds a second credential, owns entities, or signs people in;
-an operation that passes the caller's path, body, or headers to the
-provider with the key attached, so a caller reaches whatever the key
-reaches; a tenant taken from an argument rather than the internal
-credential; a custodian with no recorded decision, or one where a
-narrowed or a placed credential would do.
+one that holds a second outside credential, owns entities, or signs
+people in; an operation that passes the caller's path, body, or headers
+to the provider with the key attached, so a caller reaches whatever the
+key reaches; a tenant taken from an argument rather than the internal
+credential, or its account at the provider taken from one rather than
+read under that tenant; a custodian with no recorded decision, or one
+where a narrowed or a placed credential would do. (A custodian's
+database login and the internal credential's verifier are the system's
+own, and no breach.)
 
 **Severity.** high
