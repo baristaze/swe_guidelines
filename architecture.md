@@ -1460,31 +1460,32 @@ its service impl.
 
 `optional`
 
-A service split off for load is a scalability unit. A **custodian** is
-split off for authority. It holds one credential whose reach is far
-wider than its callers' use, such as a payment provider's key that acts
-for every tenant. It exposes only the operations its callers use,
-through the typed client of the interface they already call, so no
-caller changes. A process broken into then holds those operations,
+A **custodian** is a service split off for authority, not load. It
+holds one outside credential whose reach is far wider than its callers'
+use, such as a payment provider's key that acts for every tenant. It
+exposes only the operations its callers use, through the typed client
+they already call. A process broken into then holds those operations,
 never the key.
 
-A custodian has no route at the gateway. It takes calls only under the
-[internal credential](#intra-service-communication), acts for the
-tenant that credential names, and holds no other credential. It owns no
-namespace, signs no one in, and forwards no request as it came: each
-call is an operation the interface names, which the custodian builds
-itself.
+It has no gateway route, takes calls only under the
+[internal credential](#intra-service-communication), and acts for the
+tenant that credential names. It holds no other outside credential
+beyond what [every process boots with](#the-app-container), such as its
+database login. Through that login it reads the tenant's account at the
+provider, under the tenant the internal credential names, never from an
+argument. It owns no namespace, signs no one in, and forwards no request
+as it came: it builds each call itself, for an operation it exposes.
 
 It is earned in order. First, narrow the credential at its issuer: a
 scoped, short-lived, or per-tenant token. Then place it
 ([Secrets](#secrets)). A custodian comes only when neither is enough,
 and a process that would hold the credential answers the internet or
-reads what the system does not trust, such as a file a tenant uploads.
+reads untrusted content, such as a tenant's upload.
 
-Its cost is a hop, a deploy unit, and a failure its callers handle as
-the provider's own outage. A call on a hot path pays the most. So a
-custodian is a recorded decision. It is no proxy for every outside call,
-and no second authority.
+It costs a hop, a deploy unit, and a failure its callers handle as the
+provider's outage. A call on a hot path pays the most. So a custodian is
+a recorded decision. It is no proxy for every outside call, and no
+second authority.
 
 ### At a Glance
 
