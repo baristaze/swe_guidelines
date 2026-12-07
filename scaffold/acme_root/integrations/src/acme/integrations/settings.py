@@ -36,14 +36,25 @@ class IntegrationsSettings(BaseSettings):
     # with its own and ignores this one.
     workos_webhook_secret: SecretStr | None = Field(default=None, repr=False)
 
-    @field_validator("workos_api_key")
+    # The operators' project: a WorkOS environment of its own, whose users
+    # are operators alone (ADR 0109). Its client id is all the device
+    # sign-in takes, and it is not a secret. Its API key creates a user, so
+    # the grant job alone holds it. Its webhook secret checks the deliveries
+    # to `/webhooks/identity/operators`, so the API alone holds it. Each is
+    # empty or "off" when not set; with no client id, nobody signs onto the
+    # operator plane through a provider.
+    workos_operators_client_id: str = ""
+    workos_operators_api_key: SecretStr | None = Field(default=None, repr=False)
+    workos_operators_webhook_secret: SecretStr | None = Field(default=None, repr=False)
+
+    @field_validator("workos_api_key", "workos_operators_api_key")
     @classmethod
     def _key_off_is_none(cls, value: SecretStr | None) -> SecretStr | None:
         if value is None or value.get_secret_value().strip().lower() in ("", "off"):
             return None
         return value
 
-    @field_validator("workos_webhook_secret", mode="before")
+    @field_validator("workos_webhook_secret", "workos_operators_webhook_secret", mode="before")
     @classmethod
     def _secret_off_is_none(cls, value: object) -> object:
         """The cloud secret starts as "off", as the error tracker's DSN does."""

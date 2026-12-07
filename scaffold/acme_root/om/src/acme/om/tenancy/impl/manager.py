@@ -2,15 +2,14 @@ import logging
 from datetime import timedelta
 from uuid import UUID
 
-from pydantic import Field
-
 from acme.infra.cache import CacheInterface
+from acme.integrations.exceptions import ProviderConflict, ProviderRefused, ProviderUnavailable
+from acme.integrations.identity import OperatorIdentityProviderInterface, ProvidedDelivery
 from acme.om.base import EMPTY_UUID, OmBase, new_id, utcnow
 from acme.om.context import (
     CredentialKind,
     IdentityContext,
     OperatorContext,
-    OperatorPermission,
     OperatorRole,
     Permission,
     RequestContext,
@@ -25,7 +24,7 @@ from acme.om.exceptions import (
     NotAnOperator,
     NotAuthorized,
     NotFound,
-    SecondFactorRequired,
+    Unavailable,
     ValidationFailed,
 )
 from acme.om.outbox import OutboxRelayInterface
@@ -102,18 +101,9 @@ class TenancyOptions(OmBase):
     auth_session_seen_every: timedelta = timedelta(minutes=1)
     """How stale `last_seen_at` may be before a request writes it again, so a
     busy session costs one write a minute and not one per request."""
-    sign_in_free_failures: int = 3
-    """Failed sign-ins in a row an email may make before the next waits."""
-    sign_in_delay_base: timedelta = timedelta(seconds=1)
-    sign_in_delay_cap: timedelta = timedelta(minutes=5)
-    """The wait starts at the base and doubles with each failure past the
-    free ones, up to the cap, whatever address the attempts come from."""
     operator_token_ttl: timedelta = MAX_OPERATOR_TOKEN_TTL
     """The longest an operator token lives, and the lifetime a mint that names
     none gets. Never more than an hour."""
-    totp_encryption_key: str | None = Field(default=None, repr=False)
-    """The key the TOTP secrets are sealed under, a process credential. None
-    refuses every enrolment and every sign-in that presents a code."""
     api_key_ttl: timedelta = MAX_API_KEY_TTL
     ticket_ttl: timedelta = timedelta(seconds=60)
     max_limit: int = 200
@@ -127,8 +117,6 @@ class TenancyOptions(OmBase):
     ticket_retention: timedelta = timedelta(days=1)
     """A socket ticket lives a minute and is spent once; it is purged this
     long after it expired."""
-    sign_in_delay_retention: timedelta = timedelta(days=30)
-    """A run of failed sign-ins is forgotten this long after its last failure."""
     purge_batch: int = 1000
     """Rows one purge statement deletes at most; the sweep calls again for
     the rest."""
@@ -160,11 +148,14 @@ class TenancyManagerImpl(TenancyManagerInterface):
         org: TenancyOrgManagerInterface,
         members: TenancyMembersManagerInterface,
         credentials: TenancyCredentialsManagerInterface,
+        operator_identity_provider: OperatorIdentityProviderInterface,
     ) -> None:
         self._storage = storage
         self._relay = relay
         self._cache = cache
         self._options = options
+        # The operators' project, where the grant job creates each operator.
+        self._operators = operator_identity_provider
         # The delegates: the root builds each one and hands it over, and
         # nothing sets one again.
         self.sign_in = sign_in
@@ -285,10 +276,8 @@ class TenancyManagerImpl(TenancyManagerInterface):
             email=identity.email,
             credential_kind=kind,
             credential_id=proof.id,
-            second_factor=proof.second_factor_at is not None,
             operator_role=proof.operator_role,
             operator_entry=identity.operator_role,
-            second_factor_enrolled=identity.totp_enrolled,
         )
 
     async def authenticate(self, rctx: RequestContext, credential: str) -> TenantContext:
@@ -333,34 +322,24 @@ class TenancyManagerImpl(TenancyManagerInterface):
         raise InvalidCredential("this route accepts a session token or an api key")
 
     async def admit_operator(self, ictx: IdentityContext) -> OperatorContext:
-        if ictx.credential_kind not in (CredentialKind.LOGIN, CredentialKind.OPERATOR_TOKEN):
+        if ictx.credential_kind is not CredentialKind.OPERATOR_TOKEN:
+            # A sign-in or a session of the customers' project never admits:
+            # a person's token comes from the operators' own sign-in.
             raise InvalidCredential(
-                "the operator plane takes the sign-in credential or an operator token"
+                "the operator plane takes an operator token alone: sign in through "
+                "the operators' sign-in"
             )
-        # The allowlist entry and the enrolment as the stage read them, with
-        # the credential, in this request: no second read of the identity.
+        # The allowlist entry as the stage read it, with the credential, in
+        # this request: no second read of the identity.
         entry = ictx.operator_entry
         if entry is None:
             raise NotAnOperator("this identity is not an operator")
-        if ictx.credential_kind is CredentialKind.OPERATOR_TOKEN:
-            # The one exception to "a sign-in alone never admits": a second
-            # factor or the grant job stood behind the mint. The token carries
-            # one permission, and never more than the entry grants today.
-            if ictx.operator_role is None:
-                raise InvalidCredential("an operator token names its permission")
-            granted = operator_permissions_of(ictx.operator_role) & operator_permissions_of(entry)
-        elif not ictx.second_factor_enrolled:
-            # Allowlisted, with no second factor yet: the two calls that
-            # enrol one, and nothing else.
-            granted = frozenset({OperatorPermission.ENROL})
-        elif not ictx.second_factor:
-            raise SecondFactorRequired("sign in with the code from your authenticator")
-        else:
-            # A sign-in with its code is exchanged once for a token, and every
-            # read and write on the plane is a token's, which is listed and
-            # revoked by itself (ADR 0068). The mint caps the token at the
-            # entry the stage carries.
-            granted = frozenset({OperatorPermission.MINT})
+        if ictx.operator_role is None:
+            raise InvalidCredential("an operator token names its permission")
+        # The token carries one permission, and never more than the entry
+        # grants today; every read and write on the plane is a token's, which
+        # is listed and revoked by itself (ADR 0068).
+        granted = operator_permissions_of(ictx.operator_role) & operator_permissions_of(entry)
         return OperatorContext(
             request_id=ictx.request_id,
             app=ictx.app,
@@ -372,10 +351,8 @@ class TenancyManagerImpl(TenancyManagerInterface):
             email=ictx.email,
             credential_kind=ictx.credential_kind,
             credential_id=ictx.credential_id,
-            second_factor=ictx.second_factor,
             operator_role=ictx.operator_role,
             operator_entry=entry,
-            second_factor_enrolled=ictx.second_factor_enrolled,
             permissions=granted,
         )
 
@@ -387,9 +364,30 @@ class TenancyManagerImpl(TenancyManagerInterface):
             if not is_platform_email(email):
                 raise NotFound("no identity holds that email; an operator signs up first")
             identity = await self._platform_identity(email)
-        if identity.operator_role is operator_role:
+        # A person signs in through the operators' project, so the grant finds
+        # or makes their user there first, and the entry and the link land in
+        # one commit. The system's own identities never sign in and have none.
+        link = {} if is_platform_email(identity.email) else await self._operator_user(identity)
+        if identity.operator_role is operator_role and all(
+            getattr(identity, field) == value for field, value in link.items()
+        ):
             return identity
-        return await self._write_entry(rctx, identity, operator_role)
+        return await self._write_entry(rctx, identity, operator_role, link)
+
+    async def _operator_user(self, identity: Identity) -> dict[str, str]:
+        """The identity's user in the operators' project, by its address, made
+        there when it has none, as the link the entry carries."""
+        try:
+            user = await self._operators.ensure_user(
+                email=identity.email, external_id=str(identity.id)
+            )
+        except ProviderUnavailable as error:
+            raise Unavailable(f"the operators' identity project: {error.message}") from None
+        except (ProviderRefused, ProviderConflict) as error:
+            raise ValidationFailed(
+                f"the operators' identity project refused the user: {error.message}"
+            ) from None
+        return {"operator_issuer": self._operators.issuer, "operator_subject": user.id}
 
     async def disable_operator(self, rctx: RequestContext, email: str) -> Identity:
         identity = await self._storage.read_identity_by_email_digest(email_digest(email))
@@ -408,14 +406,24 @@ class TenancyManagerImpl(TenancyManagerInterface):
         return identity
 
     async def _write_entry(
-        self, rctx: RequestContext, identity: Identity, operator_role: OperatorRole | None
+        self,
+        rctx: RequestContext,
+        identity: Identity,
+        operator_role: OperatorRole | None,
+        link: dict[str, str] | None = None,
     ) -> Identity:
-        """The allowlist entry changes with its audit row, in one commit under
-        the system scope: the grant job acts for the system, so the actor
-        is the system user."""
+        """The allowlist entry changes with its audit row, and with the link
+        to the operators' project a grant carries, in one commit under the
+        system scope: the grant job acts for the system, so the actor is the
+        system user."""
         now = utcnow()
         updated = identity.model_copy(
-            update={"operator_role": operator_role, "updated_at": now, "updated_by": EMPTY_UUID}
+            update={
+                **(link or {}),
+                "operator_role": operator_role,
+                "updated_at": now,
+                "updated_by": EMPTY_UUID,
+            }
         )
         kind = "granted" if operator_role is not None else "disabled"
         row = OutboxRow(
@@ -431,10 +439,10 @@ class TenancyManagerImpl(TenancyManagerInterface):
             app=rctx.app.type.value,
         )
         if operator_role is None:
-            # Off the plane: every token and every sign-in with a code it
-            # holds ends in the same commit, so a later grant revives none.
+            # Off the plane: every token it holds ends in the same commit, so
+            # a later grant revives none.
             ended = await self._storage.disable_operator(updated, (row,), now)
-            log.info("operator %s disabled, %d live credentials ended", identity.id, ended)
+            log.info("operator %s disabled, %d live tokens ended", identity.id, ended)
         else:
             await self._storage.write_identity(updated, (row,))
         await self._relay.relay(EMPTY_UUID, row)
@@ -460,6 +468,33 @@ class TenancyManagerImpl(TenancyManagerInterface):
         )
         await create_auth_session(self._storage, EMPTY_UUID, session)
         return issued
+
+    async def end_operator_tokens(self, rctx: RequestContext, delivery: ProvidedDelivery) -> int:
+        if delivery.issuer != self._operators.issuer:
+            # The customers' project reaches no operator token, whatever it says.
+            return 0
+        now = utcnow()
+        if delivery.event_type == "session.revoked" and delivery.session_id is not None:
+            # Only a token the operators' sign-in minted records a session.
+            ended = await self._storage.end_operator_tokens(
+                now, provider_session_id=delivery.session_id
+            )
+        elif delivery.event_type == "user.deleted" and delivery.user_id is not None:
+            identity = await self._storage.read_identity_by_operator_subject(
+                self._operators.issuer, delivery.user_id
+            )
+            if identity is None:
+                return 0
+            ended = await self._storage.end_operator_tokens(now, identity_id=identity.id)
+        else:
+            return 0
+        log.info(
+            "the operators' project's %s %s ended %d operator tokens",
+            delivery.event_type,
+            delivery.event_id,
+            ended,
+        )
+        return ended
 
     async def resume(
         self,
@@ -633,15 +668,9 @@ class TenancyManagerImpl(TenancyManagerInterface):
     async def purge_across_tenants(self) -> int:
         batch = self._options.purge_batch
         now = utcnow()
-        purged = await self._storage.purge_deleted(
+        return await self._storage.purge_deleted(
             now - self._options.retention, now - self._options.ticket_retention, batch
         )
-        # The system scope also holds the sign-in delays, keyed on emails
-        # nobody may hold: a run that ended long ago goes with the logins.
-        purged += await self._storage.purge_sign_in_delays(
-            now - self._options.sign_in_delay_retention, batch
-        )
-        return purged
 
     async def purge_tenant(self, ctx: TenantContext) -> int:
         ctx.require(Permission.MANAGE_MEMBERS)

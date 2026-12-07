@@ -1,12 +1,22 @@
 """The identity provider: the hosted service that proves who a person is.
 It hands Acme an issuer, a subject, and a verified email; the identity row,
-the sessions, and every id stay Acme's own. It also holds the provider's
-side of an org (its organization, its single sign-on, its invitations),
-which the tenancy manager creates lazily and names by the Acme org's id.
+the sessions, and every id stay Acme's own.
 
-One interface, a real client (`workos.py`), a deterministic twin
-(`twin.py`), and the absent provider (`absent.py`) of a process that signs
-nobody in, such as the worker.
+The provider holds two projects, each with its own users, settings, and
+credentials. The customers' project (`IdentityProviderInterface`) signs in
+everyone who uses a tenant, and holds the provider's side of an org (its
+organization, its single sign-on, its invitations), which the tenancy
+manager creates lazily and names by the Acme org's id. The operators'
+project (`OperatorIdentityProviderInterface`) holds operators alone: it
+signs a person onto the operator plane through its device sign-in, with
+the second factor it requires, and the grant job creates its users. No
+setting of one reaches the other (ADR 0109). What both answer is
+`IdentityProjectInterface`.
+
+A real client (`workos.py`), a deterministic twin (`twin.py`), and the
+absent provider (`absent.py`) of a process that signs nobody in, such as
+the worker; each class answers both interfaces, and a process builds one
+instance per project.
 
 A call a request makes carries the request's `deadline`, the instant its
 time runs out, which every call it makes shares (ADR 0069). The call ends by
@@ -46,9 +56,10 @@ class ProvidedSignIn(_Frozen):
     of its organizations (an invitation accepted, a single sign-on), which.
     `via_sso` is True only when the person's own identity provider, through
     the organization's connection, vouched for them. `session_id` is the
-    provider's own session in the browser that signed in, when it keeps one:
-    the session its logout ends. It is not a secret, and it stays on the
-    server beside the sign-in it came with."""
+    provider's own session the sign-in started, when it names one: the
+    session its logout ends, and the one its `session.revoked` event names.
+    It is not a secret, and it stays on the server beside the sign-in it
+    came with."""
 
     user: ProvidedUser
     organization_id: str | None = None
@@ -99,23 +110,31 @@ verification of the organization's domains."""
 class ProvidedDelivery(_Frozen):
     """One event the provider delivered to the webhook route, once its
     signature checked out. `key` is the delivery's key, the same for every
-    copy of the event; `organization_id` is the provider's organization the
-    event is about, and `organization_external_id` the Acme org it names,
-    when the event carries the organization itself."""
+    copy of the event; `issuer` is the project whose secret signed it;
+    `organization_id` is the provider's organization the event is about, and
+    `organization_external_id` the Acme org it names, when the event carries
+    the organization itself. `user_id` is the user a `user.` or a `session.`
+    event is about, and `session_id` the session a `session.` event names."""
 
     key: UUID
     event_id: str
     event_type: str
     created: datetime
+    issuer: str | None = None
     organization_id: str | None = None
     organization_external_id: str | None = None
+    user_id: str | None = None
+    session_id: str | None = None
 
 
-class IdentityProviderInterface(ABC):
+class IdentityProjectInterface(ABC):
+    """What every project of the provider answers: who it is, its device
+    sign-in, the check of its deliveries, and its lifecycle."""
+
     @property
     @abstractmethod
     def issuer(self) -> str:
-        """The issuer every subject this provider returns is unique under."""
+        """The issuer every subject this project returns is unique under."""
         ...
 
     @property
@@ -123,6 +142,58 @@ class IdentityProviderInterface(ABC):
     def configured(self) -> bool:
         """False when this process cannot sign anyone in through it."""
         ...
+
+    @abstractmethod
+    async def start_device(self, *, deadline: datetime | None = None) -> DeviceAuthorization:
+        """Starts a sign-in for a device with no browser of its own."""
+        ...
+
+    @abstractmethod
+    async def authenticate_device(
+        self, device_code: str, *, deadline: datetime | None = None
+    ) -> ProvidedSignIn:
+        """Asks whether the person confirmed the device sign-in: the sign-in
+        when they did, with the provider session it started; DevicePending
+        or DeviceSlowDown while they have not; DeviceDenied or DeviceExpired
+        when it will never come; ProviderRefused for a device code this
+        project never issued."""
+        ...
+
+    @abstractmethod
+    def verify_delivery(self, payload: bytes, signature: str | None) -> ProvidedDelivery:
+        """The event a webhook delivery carries, once the signature over its
+        body and its timestamp checks out under this project's endpoint
+        secret; `DeliveryRefused` otherwise, and `ProviderUnavailable` when
+        this process holds no secret. It makes no call."""
+        ...
+
+    @abstractmethod
+    def describe(self) -> str: ...
+
+    @abstractmethod
+    async def start(self) -> None: ...
+
+    @abstractmethod
+    async def close(self) -> None: ...
+
+
+class OperatorIdentityProviderInterface(IdentityProjectInterface):
+    """The operators' project: its users are operators alone, and the grant
+    job creates each one. It requires its second factor at every sign-in,
+    with the email code its one method, and single sign-on, OAuth, and
+    sign-up off, which its dashboard holds (ADR 0109)."""
+
+    @abstractmethod
+    async def ensure_user(self, *, email: str, external_id: str) -> ProvidedUser:
+        """The project's user for the address: the one that holds it, else a
+        new one that carries `external_id`, the Acme identity's id. Rerun,
+        it creates nothing. It takes the project's API key, which only the
+        grant job holds; ProviderUnavailable without it."""
+        ...
+
+
+class IdentityProviderInterface(IdentityProjectInterface):
+    """The customers' project: everyone who signs in to a tenant."""
 
     @abstractmethod
     def authorization_url(
@@ -161,20 +232,6 @@ class IdentityProviderInterface(ABC):
         the provider then sends it on to `return_to`, which must be one of the
         application's sign-out URIs, or to its default one when None. No
         network call."""
-        ...
-
-    @abstractmethod
-    async def start_device(self, *, deadline: datetime | None = None) -> DeviceAuthorization:
-        """Starts a sign-in for a device with no browser of its own."""
-        ...
-
-    @abstractmethod
-    async def authenticate_device(
-        self, device_code: str, *, deadline: datetime | None = None
-    ) -> ProvidedSignIn:
-        """Asks whether the person confirmed the device sign-in: the sign-in
-        when they did, DevicePending or DeviceSlowDown while they have not,
-        DeviceDenied or DeviceExpired when it will never come."""
         ...
 
     @abstractmethod
@@ -276,20 +333,3 @@ class IdentityProviderInterface(ABC):
         a provider out of reach or a refused key, ProviderRefused for the
         call itself."""
         ...
-
-    @abstractmethod
-    def verify_delivery(self, payload: bytes, signature: str | None) -> ProvidedDelivery:
-        """The event a webhook delivery carries, once the signature over its
-        body and its timestamp checks out under the endpoint's secret;
-        `DeliveryRefused` otherwise, and `ProviderUnavailable` when this
-        process holds no secret. It makes no call."""
-        ...
-
-    @abstractmethod
-    def describe(self) -> str: ...
-
-    @abstractmethod
-    async def start(self) -> None: ...
-
-    @abstractmethod
-    async def close(self) -> None: ...

@@ -34,8 +34,7 @@ from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.user import User
 
-from contracts.second_factor import TOTP_KEY, SteppingClock
-from contracts.signing_in import provider_login, signing_in
+from contracts.signing_in import operators_twin, provider_login, signing_in
 
 APP = AppContext(type=AppType.PORTAL, version="portal@test")
 
@@ -56,28 +55,28 @@ def make_manager(
     options: TenancyOptions | None = None,
     cache: CacheInterface | None = None,
     outbox: OutboxStorageMemoryImpl | None = None,
-    clock: SteppingClock | None = None,
 ) -> TenancyManagerInterface:
     # A relay over its own outbox is enough where the sweep never runs; the
     # `manager` fixture shares the one the storage lands rows in.
     relay = OutboxRelayImpl(
         outbox or OutboxStorageMemoryImpl(), ChangeEventStorageMemoryImpl(), infra.get_topics()
     )
-    twin = IdentityProviderTwinImpl()
+    twin, operators = IdentityProviderTwinImpl(), operators_twin()
     manager = build_tenancy(
         storage,
         relay,
         cache or infra.get_cache(CacheScope.REALTIME_TICKET),
-        options or TenancyOptions(totp_encryption_key=TOTP_KEY),
-        clock or SteppingClock(),
+        options or TenancyOptions(),
         identity_provider=twin,
+        operator_identity_provider=operators,
     )
-    return signing_in(manager, twin)
+    return signing_in(manager, twin, operators)
 
 
 async def token_operator(manager: TenancyManagerInterface, email: str) -> OperatorContext:
     """An operator admitted on the token the grant job mints, for a test about
-    what an operator does; the tests of the gate sign in with a code."""
+    what an operator does; the tests of the gate sign in through the
+    operators' project."""
     issued = await manager.grant_operator_token(request(), email)
     return await manager.admit_operator(await manager.authenticate_login(request(), issued.token))
 
@@ -175,7 +174,10 @@ class SpyRelay(OutboxRelayInterface):
 async def seed_operator(
     manager: TenancyManagerInterface, email: str, role: OperatorRole = OperatorRole.WRITE
 ) -> None:
-    await manager.bootstrap(request(), email, email.split("@")[0], email, "Op", operator_role=role)
+    """An operator seeded into an org of their own, and granted: on the
+    allowlist, and linked to their user in the operators' project."""
+    await manager.bootstrap(request(), email, email.split("@")[0], email, "Op")
+    await manager.grant_operator(request(), email, role)
 
 
 async def signed_up(manager: TenancyManagerInterface, email: str, name: str) -> TenantContext:

@@ -1,5 +1,6 @@
 """The provider of a process whose environment names none: every call is
-refused as unavailable, and nobody signs in through a provider."""
+refused as unavailable, and nobody signs in through a provider. One class
+for both projects, as the real client and the twin are."""
 
 from datetime import datetime
 from typing import Literal, NoReturn
@@ -8,15 +9,17 @@ from acme.integrations.exceptions import ProviderUnavailable
 from acme.integrations.identity import (
     DeviceAuthorization,
     IdentityProviderInterface,
+    OperatorIdentityProviderInterface,
     PortalIntent,
     ProvidedDelivery,
     ProvidedInvitation,
     ProvidedOrganization,
     ProvidedSignIn,
+    ProvidedUser,
 )
 
 
-class IdentityProviderAbsentImpl(IdentityProviderInterface):
+class IdentityProviderAbsentImpl(IdentityProviderInterface, OperatorIdentityProviderInterface):
     def __init__(self, reason: str = "no identity provider is configured") -> None:
         self._reason = reason
 
@@ -61,6 +64,9 @@ class IdentityProviderAbsentImpl(IdentityProviderInterface):
     async def authenticate_device(
         self, device_code: str, *, deadline: datetime | None = None
     ) -> ProvidedSignIn:
+        self._refuse()
+
+    async def ensure_user(self, *, email: str, external_id: str) -> ProvidedUser:
         self._refuse()
 
     async def ensure_organization(

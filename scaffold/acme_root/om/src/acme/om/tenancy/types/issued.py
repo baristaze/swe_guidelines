@@ -54,13 +54,6 @@ class IssuedOperatorToken(OmBase):
     operator_role: OperatorRole
 
 
-class IssuedTotpSecret(OmBase):
-    """A freshly minted TOTP secret, once, as the `otpauth://` URI an
-    authenticator app reads; only the sealed secret is kept."""
-
-    otpauth_uri: str
-
-
 class SignInStart(OmBase):
     """Where the browser goes to sign in, and the PKCE verifier the caller
     keeps beside its state and hands back with the code. The provider holds

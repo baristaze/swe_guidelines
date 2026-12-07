@@ -4,12 +4,19 @@ holds connections."""
 
 from abc import ABC, abstractmethod
 
-from acme.integrations.identity import IdentityProviderInterface
+from acme.integrations.identity import IdentityProviderInterface, OperatorIdentityProviderInterface
 
 
 class IntegrationsInterface(ABC):
     @abstractmethod
-    def get_identity_provider(self) -> IdentityProviderInterface: ...
+    def get_identity_provider(self) -> IdentityProviderInterface:
+        """The customers' project: everyone who signs in to a tenant."""
+        ...
+
+    @abstractmethod
+    def get_operator_identity_provider(self) -> OperatorIdentityProviderInterface:
+        """The operators' project: operators alone (ADR 0109)."""
+        ...
 
     @abstractmethod
     def describe(self) -> list[str]:

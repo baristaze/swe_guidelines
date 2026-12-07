@@ -86,8 +86,8 @@ class TableScope:
 
 
 TABLE_SCOPES: dict[str, TableScope] = {
-    # The global tables: an identity is a person across tenants, and a
-    # sign-in delay is keyed on an email before any identity is known.
+    # The global tables: an identity is a person across tenants. The dead
+    # sign-in delays wait here for their drop (ADR 0038).
     "identities": TableScope(ScopeKind.SYSTEM),
     "sign_in_delays": TableScope(ScopeKind.SYSTEM),
     # The operator plane's own: the system's size as the sweep last counted

@@ -58,8 +58,3 @@ def test_the_operator_table_holds_every_operator_role_and_write_includes_read() 
         OperatorPermission.READ,
         OperatorPermission.WRITE,
     }
-    # ENROL is no entry's: the gate grants it alone, to an operator whose
-    # second factor is not enrolled yet.
-    assert all(
-        OperatorPermission.ENROL not in operator_permissions_of(role) for role in OperatorRole
-    )

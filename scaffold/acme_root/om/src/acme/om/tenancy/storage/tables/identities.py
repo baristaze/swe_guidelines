@@ -1,6 +1,4 @@
-from datetime import datetime
-
-from sqlalchemy import BigInteger, Computed, Index, text
+from sqlalchemy import BigInteger, Column, Computed, DateTime, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from acme.om.storage.tables.base import Base, GlobalIdentifiableMixin, TrackableMixin
@@ -31,13 +29,27 @@ class Identities(GlobalIdentifiableMixin, TrackableMixin, Base):
             unique=True,
             postgresql_where=text("subject IS NOT NULL"),
         ),
+        # One identity per user of the operators' project: the operators'
+        # sign-in lookup, which never reads the email (ADR 0109).
+        Index(
+            "uq_identities_operator_issuer_subject",
+            "operator_issuer",
+            "operator_subject",
+            unique=True,
+            postgresql_where=text("operator_subject IS NOT NULL"),
+        ),
+        # The in-app second factor's columns, dead: no statement names them,
+        # their values are cleared, and they drop a release later (ADR 0038).
+        Column("totp_secret", Text(), nullable=True),
+        Column("totp_confirmed_at", DateTime(timezone=True), nullable=True),
+        Column("totp_last_step", BigInteger(), nullable=True),
     )
+    __mapper_args__ = {"exclude_properties": ["totp_secret", "totp_confirmed_at", "totp_last_step"]}
     email: Mapped[str]
     email_digest: Mapped[str] = mapped_column(Computed(EMAIL_DIGEST, persisted=True))
     issuer: Mapped[str | None]
     subject: Mapped[str | None]
     operator_role: Mapped[str | None]
-    totp_secret: Mapped[str | None]
-    totp_confirmed_at: Mapped[datetime | None]
-    totp_last_step: Mapped[int | None] = mapped_column(BigInteger())
+    operator_issuer: Mapped[str | None]
+    operator_subject: Mapped[str | None]
     time_zone: Mapped[str | None]

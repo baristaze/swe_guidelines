@@ -423,8 +423,6 @@ class TenancyOrgStorageContract(TenancyStorageFixtures):
         await storage.write_auth_session(team.id, cid_session)
         await storage.write_api_key(personal.id, key)
         await storage.create_socket_ticket(team.id, ticket)
-        await storage.record_failed_sign_in(email_digest(identity.email), utcnow())
-        await storage.record_failed_sign_in(email_digest(stays.email), utcnow())
 
         removal = make_user_row(team.id, bob)
 
@@ -439,7 +437,6 @@ class TenancyOrgStorageContract(TenancyStorageFixtures):
             ]
         )
         assert await storage.read_identity(identity.id) is None
-        assert await storage.read_sign_in_delay(email_digest(identity.email)) is None
         for org_id, user in ((team.id, bob), (personal.id, mine), (left.id, old)):
             assert await storage.read_user(org_id, user.id) is None
             assert await storage.read_membership_for_user(org_id, user.id) is None
@@ -450,7 +447,6 @@ class TenancyOrgStorageContract(TenancyStorageFixtures):
         assert await storage.redeem_socket_ticket(ticket.ticket_hash, utcnow()) is None
         # Everyone else keeps what they had.
         assert await storage.read_identity(stays.id) == stays
-        assert await storage.read_sign_in_delay(email_digest(stays.email)) is not None
         assert await storage.read_user(team.id, cid.id) == cid
         assert await storage.read_membership_for_user(team.id, cid.id) == cids
         assert await storage.read_auth_session(team.id, cid_session.id) == cid_session

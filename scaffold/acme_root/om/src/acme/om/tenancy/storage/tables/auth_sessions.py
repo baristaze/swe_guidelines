@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Index
+from sqlalchemy import Column, DateTime, Index
 from sqlalchemy.orm import Mapped
 
 from acme.om.storage.tables.base import Base, IdentifiableMixin, TrackableMixin
@@ -20,7 +20,11 @@ class AuthSessions(IdentifiableMixin, TrackableMixin, Base):
         # The sweep's purge reads the expired ones across tenants, the
         # system scope's sign-ins among them.
         Index("ix_auth_sessions_expires_at", "expires_at"),
+        # The in-app second factor's mark on a sign-in, dead: no statement
+        # names it, and it drops a release later (ADR 0038).
+        Column("second_factor_at", DateTime(timezone=True), nullable=True),
     )
+    __mapper_args__ = {"exclude_properties": ["second_factor_at"]}
     identity_id: Mapped[UUID]
     user_id: Mapped[UUID]
     token_hash: Mapped[str]
@@ -28,6 +32,5 @@ class AuthSessions(IdentifiableMixin, TrackableMixin, Base):
     expires_at: Mapped[datetime]
     revoked_at: Mapped[datetime | None]
     last_seen_at: Mapped[datetime | None]
-    second_factor_at: Mapped[datetime | None]
     operator_role: Mapped[str | None]
     provider_session_id: Mapped[str | None]

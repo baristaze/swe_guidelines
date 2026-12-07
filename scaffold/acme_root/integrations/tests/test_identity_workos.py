@@ -8,7 +8,7 @@ import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -103,15 +103,21 @@ class Recorder:
         return self._answer(request)
 
 
-def provider(answer: Callable[[httpx.Request], httpx.Response]) -> tuple[Any, Recorder]:
+def provider(
+    answer: Callable[[httpx.Request], httpx.Response],
+    *,
+    api_key: str | None = API_KEY,
+    project: Literal["customers", "operators"] = "customers",
+) -> tuple[Any, Recorder]:
     recorder = Recorder(answer)
     made = IdentityProviderWorkOSImpl(
         client_id=CLIENT_ID,
-        api_key=API_KEY,
+        api_key=api_key,
         timeout=timedelta(seconds=5),
         # One attempt per call: the SDK's own retries are its business.
         max_retries=0,
         transport=httpx.MockTransport(recorder),
+        project=project,
     )
     return made, recorder
 
@@ -215,7 +221,9 @@ async def test_a_token_with_no_session_to_read_still_signs_in(token: str) -> Non
     assert signed_in.user.id == "user_1" and signed_in.session_id is None
 
 
-async def test_a_device_sign_in_keeps_no_browser_session() -> None:
+async def test_a_device_sign_in_names_the_session_its_access_token_carries() -> None:
+    """The operators' `session.revoked` event names it; the customers' device
+    sign-in drops it, since a terminal has no browser to log out."""
     made, _ = provider(
         lambda r: httpx.Response(
             200,
@@ -227,7 +235,7 @@ async def test_a_device_sign_in_keeps_no_browser_session() -> None:
         )
     )
     signed_in = await made.authenticate_device("dev-code")
-    assert signed_in.session_id is None
+    assert signed_in.session_id == "session_01DEV"
 
 
 def test_the_logout_url_ends_the_session_and_returns_to_the_portal() -> None:
@@ -712,11 +720,68 @@ async def test_the_admin_portal_link_is_for_the_organization_and_the_intent() ->
     assert recorder.requests[0].headers["authorization"] == f"Bearer {API_KEY}"
 
 
-def test_the_client_never_takes_a_credential_from_the_environment() -> None:
-    with pytest.raises(ValueError):
-        IdentityProviderWorkOSImpl(client_id=CLIENT_ID, api_key="", timeout=timedelta(seconds=1))
+async def test_the_client_never_takes_a_credential_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no key it is a public client: the device sign-in goes out with the
+    client id and no key, whatever the environment holds."""
     with pytest.raises(ValueError):
         IdentityProviderWorkOSImpl(client_id="", api_key=API_KEY, timeout=timedelta(seconds=1))
+    monkeypatch.setenv("WORKOS_API_KEY", "sk_from_the_environment")
+    made, recorder = provider(
+        lambda r: httpx.Response(
+            200,
+            json={
+                "device_code": "dc",
+                "user_code": "ABCD-EFGH",
+                "verification_uri": "https://auth.example/device",
+                "expires_in": 300,
+                "interval": 5,
+            },
+        ),
+        api_key=None,
+        project="operators",
+    )
+    await made.start()  # no key to prove, and no call
+    await made.start_device()
+    [asked] = recorder.requests
+    assert "authorization" not in asked.headers
+    assert body_of(asked) == {"client_id": CLIENT_ID}
+    with pytest.raises(ProviderUnavailable, match="ACME_WORKOS_OPERATORS_API_KEY is not set"):
+        await made.ensure_user(email="dee@example.test", external_id="i")
+    with pytest.raises(ProviderUnavailable, match="ACME_WORKOS_OPERATORS_WEBHOOK_SECRET"):
+        made.verify_delivery(b"{}", "t=1, v1=x")
+    assert "operators' project" in made.describe() and "no key" in made.describe()
+
+
+async def test_the_operators_user_is_found_by_the_address_else_created() -> None:
+    """The grant's call: rerun, it creates nothing."""
+    users: list[Any] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            assert parse_qs(request.url.query.decode())["email"] == ["dee@example.test"]
+            return httpx.Response(200, json={"data": users, "list_metadata": {}})
+        assert body_of(request) == {"email": "dee@example.test", "external_id": "identity-1"}
+        users.append({**USER, "id": "user_op_1", "external_id": "identity-1"})
+        return httpx.Response(201, json=users[-1])
+
+    made, recorder = provider(answer, project="operators")
+    first = await made.ensure_user(email="dee@example.test", external_id="identity-1")
+    again = await made.ensure_user(email="dee@example.test", external_id="identity-1")
+    assert first.id == again.id == "user_op_1"
+    assert [r.method for r in recorder.requests] == ["GET", "POST", "GET"]
+    assert all(r.headers["authorization"] == f"Bearer {API_KEY}" for r in recorder.requests)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_an_operators_key_workos_refuses_is_unavailable(status: int) -> None:
+    made, _ = provider(
+        lambda r: httpx.Response(status, json={"message": "no"}), project="operators"
+    )
+    with pytest.raises(ProviderUnavailable, match="ACME_WORKOS_OPERATORS_API_KEY") as raised:
+        await made.ensure_user(email="dee@example.test", external_id="i")
+    assert API_KEY not in str(raised.value)
 
 
 def credential_check(

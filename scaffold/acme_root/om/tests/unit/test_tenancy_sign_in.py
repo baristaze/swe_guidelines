@@ -1,7 +1,8 @@
 """The sign-in delegate over the memory storage, every person signed in
 through the identity provider's twin: the personal org a first sign-in
-makes, the second factor, the exchange of a sign-in for a session and the
-switch between orgs, the places an identity holds, and the sign-out. The
+makes, the operators' sign-in through their own project, the exchange of a
+sign-in for a session and the switch between orgs, the places an identity
+holds, and the sign-out. The
 provider's own paths are in `test_tenancy_identity_provider.py`."""
 
 import asyncio
@@ -15,12 +16,13 @@ from acme.infra.cache import CacheScope
 from acme.infra.impl.local import InfraLocalImpl
 from acme.om.base import EMPTY_UUID, new_id, utcnow
 from acme.om.change_events.storage.impl.memory import ChangeEventStorageMemoryImpl
-from acme.om.context import CredentialKind, OperatorRole, Role
+from acme.om.context import CredentialKind, OperatorPermission, OperatorRole, Role
 from acme.om.exceptions import (
     CredentialExpired,
     InvalidCredential,
+    NotAnOperator,
     NotAuthorized,
-    SignInDelayed,
+    SignInRefused,
     UniqueKeyTaken,
 )
 from acme.om.outbox.impl.relay import OutboxRelayImpl
@@ -37,8 +39,8 @@ from acme.om.tenancy.types.org import Org, OrgKind
 from acme.om.tenancy.types.user import User
 
 from contracts.factories import make_user
-from contracts.second_factor import SteppingClock, enrolled_operator, second_factor
-from contracts.signing_in import provider_login, tenancy_signing_in
+from contracts.operator_sign_in import operator_token, signed_in_operator
+from contracts.signing_in import operators_twin_of, provider_login, tenancy_signing_in, twin_of
 from contracts.tenancy import (
     SpyRelay,
     add_member,
@@ -51,50 +53,84 @@ from contracts.tenancy import (
 )
 
 
-async def test_a_run_of_wrong_codes_makes_the_next_one_wait(
-    manager: TenancyManagerInterface,
-    operator: TenancyOperatorManagerImpl,
-    storage: TenancyStorageMemoryImpl,
-    clock: SteppingClock,
+async def test_the_operators_sign_in_finds_the_operator_by_the_projects_subject_alone(
+    manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
 ) -> None:
-    """Counted per email, in the tenancy role's own storage: the wait holds
-    whatever address the guesses come from, and even the right code is not
-    checked before it has passed."""
+    """The grant links the identity to its user in the operators' project,
+    and the operators' sign-in finds it by that issuer and subject: never by
+    the address, so a customer's sign-in with the operator's address, or a
+    user of the operators' project the link does not name, is no operator."""
     await seed_operator(manager, "root@example.test")
-    _, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
-    for _ in range(3):
-        with pytest.raises(InvalidCredential):
-            await second_factor(manager, "root@example.test", "000000")
-    with pytest.raises(SignInDelayed) as delayed:
-        await second_factor(manager, "root@example.test", clock.code(secret))
-    assert timedelta(0) < delayed.value.retry_after <= timedelta(seconds=1)
-    digest = email_digest("root@example.test")
-    run = await storage.read_sign_in_delay(digest)
-    assert run is not None and run.failures == 3
-    # Once the wait has passed, the right code verifies and ends the run.
-    await storage.record_failed_sign_in(digest, utcnow() - timedelta(minutes=1))
-    await second_factor(manager, "root@example.test", clock.code(secret))
-    assert await storage.read_sign_in_delay(digest) is None
+    identity = await storage.read_identity_by_email_digest(email_digest("root@example.test"))
+    assert identity is not None
+    operators = operators_twin_of(manager)
+    assert identity.operator_issuer == operators.issuer
+    assert identity.operator_subject == operators.user("root@example.test").id
+    admin = await signed_in_operator(manager, "root@example.test")
+    assert admin.identity_id == identity.id
 
-
-async def test_only_a_sign_in_credential_verifies_a_second_factor(
-    manager: TenancyManagerInterface,
-    operator: TenancyOperatorManagerImpl,
-    clock: SteppingClock,
-) -> None:
-    await seed_operator(manager, "root@example.test")
-    _, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
+    # The customers' project knows the same address: its sign-in is refused.
     login = await provider_login(manager, "root@example.test")
-    ops = next(m.org for m in login.memberships if m.org.slug == "root")
-    session = await manager.sign_in.exchange_login(
-        await manager.authenticate_login(request(), login.token), ops.id
-    )
-    by_session = await manager.authenticate_login(request(), session.token)
     with pytest.raises(InvalidCredential):
-        await manager.sign_in.verify_second_factor(by_session, clock.code(secret))
-    verified = await second_factor(manager, "root@example.test", clock.code(secret))
-    identity = await manager.authenticate_login(request(), verified.token)
-    assert identity.second_factor and identity.credential_kind is CredentialKind.LOGIN
+        await manager.admit_operator(await manager.authenticate_login(request(), login.token))
+    # The link names another user of the operators' project: the address
+    # still matches the entry, and admits nothing.
+    await storage.write_identity(identity.model_copy(update={"operator_subject": "twin_other"}))
+    with pytest.raises(NotAnOperator):
+        await operator_token(manager, "root@example.test")
+
+
+async def test_the_operators_poll_refuses_a_device_code_of_the_customers_project(
+    manager: TenancyManagerInterface,
+) -> None:
+    await seed_operator(manager, "root@example.test")
+    started = await manager.sign_in.start_device_sign_in(request())
+    twin_of(manager).confirm_device(started.user_code, "root@example.test")
+    with pytest.raises(SignInRefused):
+        await manager.sign_in.finish_operator_sign_in(
+            request(), started.device_code, OperatorRole.READ
+        )
+
+
+async def test_the_operators_poll_answers_the_permission_asked_never_wider_within_the_hour(
+    manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
+) -> None:
+    """The token carries the permission asked for, capped by the entry, lives
+    an hour at most, is kept as its digest, and records the operators'
+    project's session that minted it."""
+    await seed_operator(manager, "sup@example.test", OperatorRole.READ)
+    before = utcnow()
+    issued, session_id = await operator_token(manager, "sup@example.test", OperatorRole.READ)
+    assert issued.operator_role is OperatorRole.READ
+    assert before < issued.expires_at <= utcnow() + timedelta(hours=1)
+    row = await storage.read_auth_session_by_id(issued.id)
+    assert row is not None
+    org_id, kept = row
+    assert org_id == EMPTY_UUID and kept.credential_kind is CredentialKind.OPERATOR_TOKEN
+    assert kept.provider_session_id == session_id and kept.token_hash != issued.token
+    admitted = await manager.admit_operator(
+        await manager.authenticate_login(request(), issued.token)
+    )
+    assert admitted.permissions == {OperatorPermission.READ}
+    with pytest.raises(NotAuthorized):
+        await operator_token(manager, "sup@example.test", OperatorRole.WRITE)
+
+
+async def test_the_operator_plane_admits_an_operator_token_alone(
+    manager: TenancyManagerInterface,
+) -> None:
+    """An allowlisted person's own sign-in, and a session it is exchanged
+    for, are refused at the plane: a person's way on is the operators'
+    sign-in."""
+    await seed_operator(manager, "root@example.test")
+    login = await provider_login(manager, "root@example.test")
+    by_login = await manager.authenticate_login(request(), login.token)
+    with pytest.raises(InvalidCredential):
+        await manager.admit_operator(by_login)
+    ops = next(m.org for m in login.memberships if m.org.slug == "root")
+    session = await manager.sign_in.exchange_login(by_login, ops.id)
+    with pytest.raises(InvalidCredential):
+        await manager.admit_operator(await manager.authenticate_login(request(), session.token))
 
 
 async def test_exchange_needs_a_membership_in_that_org(manager: TenancyManagerInterface) -> None:
@@ -148,31 +184,12 @@ async def test_exchange_refuses_a_gone_org_or_membership_as_not_authorized(
     ).identity_id == identity.identity_id
 
 
-async def test_the_second_factor_ends_the_sign_in_it_verified(
-    manager: TenancyManagerInterface, operator: TenancyOperatorManagerImpl, clock: SteppingClock
-) -> None:
-    """A person holds one sign-in at a time: a wrong code ends nothing, and
-    the right one ends the sign-in it was verified on."""
-    await seed_operator(manager, "root@example.test")
-    _, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
-    plain = await provider_login(manager, "root@example.test")
-    with pytest.raises(InvalidCredential):
-        await manager.sign_in.verify_second_factor(
-            await manager.authenticate_login(request(), plain.token), "000000"
-        )
-    verified = await manager.sign_in.verify_second_factor(
-        await manager.authenticate_login(request(), plain.token), clock.code(secret)
-    )
-    assert (await manager.authenticate_login(request(), verified.token)).second_factor
-    with pytest.raises(CredentialExpired):
-        await manager.authenticate_login(request(), plain.token)
-
-
 async def test_a_sign_out_ends_the_credential_presented_whichever_it_is(
-    manager: TenancyManagerInterface, operator: TenancyOperatorManagerImpl, clock: SteppingClock
+    manager: TenancyManagerInterface, operator: TenancyOperatorManagerImpl
 ) -> None:
-    """A sign-in with no code, a sign-in with its code, and an operator token
-    each end on their own sign-out; the next use of each is refused."""
+    """A sign-in, an operator's token from the operators' sign-in, and one
+    the grant job minted each end on their own sign-out; the next use of each
+    is refused."""
     await manager.bootstrap(request(), "Ajax", "ajax", "ann@example.test", "Ann")
     picker = await provider_login(manager, "ann@example.test")
     out = await manager.sign_in.logout(await manager.authenticate_login(request(), picker.token))
@@ -181,14 +198,13 @@ async def test_a_sign_out_ends_the_credential_presented_whichever_it_is(
         await manager.authenticate_login(request(), picker.token)
 
     await seed_operator(manager, "root@example.test")
-    admin, secret = await enrolled_operator(manager, operator, clock, "root@example.test")
-    verified = await second_factor(manager, "root@example.test", clock.code(secret))
-    ictx = await manager.authenticate_login(request(), verified.token)
-    await manager.sign_in.logout(ictx)
+    admin = await signed_in_operator(manager, "root@example.test")
+    signed_in, _ = await operator_token(manager, "root@example.test", OperatorRole.READ)
+    out = await manager.sign_in.logout(await manager.authenticate_login(request(), signed_in.token))
+    # The operators' project's session is a terminal's: no browser goes there.
+    assert out.auth_session.id == signed_in.id and out.provider_logout_url is None
     with pytest.raises(CredentialExpired):
-        await manager.authenticate_login(request(), verified.token)
-    with pytest.raises(CredentialExpired):
-        await operator.issue_operator_token(await manager.admit_operator(ictx), OperatorRole.READ)
+        await manager.authenticate_login(request(), signed_in.token)
 
     token = await manager.grant_operator_token(request(), "root@example.test")
     signed_out = await manager.sign_in.logout(

@@ -1,4 +1,7 @@
-"""The identity provider's real client: WorkOS, through its Python SDK.
+"""The identity provider's real client: WorkOS, through its Python SDK. One
+class for both projects, an instance each: the customers' (`ACME_WORKOS_*`)
+and the operators' (`ACME_WORKOS_OPERATORS_*`), each a WorkOS environment of
+its own with its own application, key, and webhook secret (ADR 0109).
 
 AuthKit is the hosted sign-in (an email code, Google, Microsoft, Apple,
 GitHub, and an organization's single sign-on); the code it hands back is
@@ -14,7 +17,10 @@ The exchange also sends the PKCE verifier the sign-in started with. WorkOS
 checks it when the secret is present too, so a code taken from the redirect
 is worth nothing without the tab that started the sign-in (RFC 9700 asks for
 PKCE on a confidential client as well). The device sign-in sends no secret:
-WorkOS takes it as a public client's, and the SDK sends none with it.
+WorkOS takes it as a public client's, and the SDK sends none with it. So a
+process that only signs operators in through the device sign-in holds the
+operators' client id and no key: its client is a public one, which never
+reads a key from the environment either.
 
 A sign-in through AuthKit's hosted page leaves an AuthKit session in the
 browser, and the next sign-in there goes through without a prompt until it
@@ -23,9 +29,10 @@ session; it is read here and kept by Acme beside its own session, and the
 sign-out sends the browser to WorkOS's logout with it. The token comes
 straight from WorkOS over TLS, in the answer to this process's own request,
 so the claim is read without checking the signature: nothing else of the
-token is used, and Acme never presents it anywhere. The device sign-in
-records no session: the browser that confirmed it may be another machine's,
-and a terminal has no browser to send.
+token is used, and Acme never presents it anywhere. The device sign-in's
+token names its session too, which the operators' project's
+`session.revoked` event names; the customers' device sign-in keeps none,
+since a terminal has no browser to send to the logout.
 
 A WorkOS organization stands for a Acme org and carries its id as
 `external_id`.
@@ -89,6 +96,7 @@ from acme.integrations.identity import (
     DeviceAuthorization,
     IdentityProviderInterface,
     InvitationState,
+    OperatorIdentityProviderInterface,
     PortalIntent,
     ProvidedDelivery,
     ProvidedInvitation,
@@ -170,15 +178,16 @@ def _value(field: Any) -> str:
     return str(getattr(field, "value", field))
 
 
-def _translate(error: Exception, doing: str) -> NoReturn:
-    """Every SDK error as an integration exception, naming what was being done."""
+def _translate(error: Exception, doing: str, key: str = "ACME_WORKOS_API_KEY") -> NoReturn:
+    """Every SDK error as an integration exception, naming what was being
+    done; `key` is the setting the process's key is read from."""
     if isinstance(error, BadRequestError) and error.error in DEVICE_ERRORS:
         raise DEVICE_ERRORS[error.error](f"{doing}: {error.error}") from None
     if isinstance(error, BadRequestError) and error.error == "invalid_client":
         # The process's credential, not the person's request: revoked since
         # the start, or not the application's. It is a 503 until it is fixed.
         raise ProviderUnavailable(
-            f"{doing}: WorkOS refused ACME_WORKOS_API_KEY as the application's (invalid_client)"
+            f"{doing}: WorkOS refused {key} as the application's (invalid_client)"
         ) from None
     if isinstance(error, (ServerError, RateLimitExceededError)):
         raise ProviderUnavailable(f"{doing}: WorkOS answered {error.status_code}") from None
@@ -249,25 +258,30 @@ def _invitation(invitation: Any) -> ProvidedInvitation:
     )
 
 
-class IdentityProviderWorkOSImpl(IdentityProviderInterface):
+class IdentityProviderWorkOSImpl(IdentityProviderInterface, OperatorIdentityProviderInterface):
     def __init__(
         self,
         *,
         client_id: str,
-        api_key: str,
+        api_key: str | None,
         timeout: timedelta,
         base_url: str = WORKOS_API,
         max_retries: int = 3,
         transport: httpx.AsyncBaseTransport | None = None,
         webhook_secret: str | None = None,
+        project: Literal["customers", "operators"] = "customers",
     ) -> None:
-        if not client_id or not api_key:
-            # The SDK falls back to the process environment for a missing
-            # key; this impl never lets it choose a credential of its own.
-            raise ValueError("WorkOS needs its client id and its API key")
+        if not client_id:
+            raise ValueError("WorkOS needs its client id")
+        # None is a public client: the device sign-in and the delivery check
+        # alone, and the SDK never reads a key from the environment for it.
         self._client_id = client_id
-        self._api_key = api_key
+        self._api_key = api_key or None
         self._webhook_secret = webhook_secret
+        self._project = project
+        self._settings = "ACME_WORKOS_OPERATORS" if project == "operators" else "ACME_WORKOS"
+        self._key = f"{self._settings}_API_KEY"
+        self._application = "Acme Operators" if project == "operators" else "Acme App"
         self._base_url = base_url.rstrip("/")
         self._seconds = whole_seconds(timeout)
         self._max_retries = max_retries
@@ -277,12 +291,13 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
 
     def _sdk(self, http: httpx.AsyncClient | AsyncHTTPBackend) -> AsyncWorkOSClient:
         """One client, one credential: the application's key is the exchange's
-        client secret and the management calls' bearer alike. The request
-        timeout is the one each call is sent with; the HTTP client's is the
-        same."""
+        client secret and the management calls' bearer alike, and a process
+        without it holds a public client. The request timeout is the one
+        each call is sent with; the HTTP client's is the same."""
         return AsyncWorkOSClient(
             api_key=self._api_key,
             client_id=self._client_id,
+            is_public=self._api_key is None,
             base_url=self._base_url,
             request_timeout=self._seconds,
             max_retries=self._max_retries,
@@ -304,6 +319,9 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
         workos = self._sdk(DeadlineBackend(self._backend, deadline))
         async with bounded(deadline, lambda reason: ProviderUnavailable(f"{doing}: {reason}")):
             yield workos
+
+    def _fail(self, error: Exception, doing: str) -> NoReturn:
+        _translate(error, doing, self._key)
 
     @property
     def issuer(self) -> str:
@@ -349,7 +367,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
                     code=code, code_verifier=code_verifier, invitation_token=invitation_token
                 )
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return _sign_in(response, session_id=session_of(response.access_token))
 
     def logout_url(self, *, session_id: str, return_to: str | None) -> str:
@@ -363,7 +381,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
             async with self._within(deadline, doing) as workos:
                 started = await workos.user_management.create_device(client_id=self._client_id)
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return DeviceAuthorization(
             device_code=started.device_code,
             user_code=started.user_code,
@@ -383,8 +401,36 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
                     device_code=device_code
                 )
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
-        return _sign_in(response)
+            self._fail(error, doing)
+        return _sign_in(response, session_id=session_of(response.access_token))
+
+    async def ensure_user(self, *, email: str, external_id: str) -> ProvidedUser:
+        if self._api_key is None:
+            raise ProviderUnavailable(f"creating the user: {self._key} is not set")
+        doing = "finding the user"
+        try:
+            found = await self._workos.user_management.list_users(email=email, limit=1)
+            if found.data:
+                return _user(found.data[0])
+            doing = "creating the user"
+            try:
+                made = await self._workos.user_management.create_user(
+                    email=email, external_id=external_id
+                )
+            except UnprocessableEntityError:
+                # Made meanwhile by a grant that ran at once: the address is
+                # taken in the project, by the user to find.
+                found = await self._workos.user_management.list_users(email=email, limit=1)
+                if not found.data:
+                    raise
+                return _user(found.data[0])
+        except (AuthenticationError, AuthorizationError) as error:
+            raise ProviderUnavailable(
+                f"{doing}: WorkOS refused {self._key} ({error.status_code})"
+            ) from None
+        except (WorkOSError, httpx.HTTPError) as error:
+            self._fail(error, doing)
+        return _user(made)
 
     async def ensure_organization(
         self, *, external_id: str, name: str, deadline: datetime | None = None
@@ -399,7 +445,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
         except NotFoundError:
             pass
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         doing = "creating the organization"
         try:
             async with self._within(deadline, doing) as workos:
@@ -407,7 +453,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
                     name=name, external_id=external_id
                 )
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return _organization(created)
 
     async def get_organization(
@@ -418,7 +464,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
             async with self._within(deadline, doing) as workos:
                 org = await workos.organizations.get_organization(id=organization_id)
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return _organization(org)
 
     async def send_invitation(
@@ -436,7 +482,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
                     email=email, organization_id=organization_id, expires_in_days=expires_in_days
                 )
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return _invitation(sent)
 
     async def find_pending_invitation(
@@ -452,7 +498,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
                     if _value(invitation.state) == InvitationState.PENDING.value:
                         return _invitation(invitation)
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return None
 
     async def resend_invitation(
@@ -463,7 +509,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
             async with self._within(deadline, doing) as workos:
                 resent = await workos.user_management.resend_invitation(id=invitation_id)
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return _invitation(resent)
 
     async def revoke_invitation(
@@ -474,7 +520,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
             async with self._within(deadline, doing) as workos:
                 revoked = await workos.user_management.revoke_invitation(id=invitation_id)
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return _invitation(revoked)
 
     async def accepted_invitation(
@@ -511,7 +557,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
                     ):
                         return _invitation(invitation)
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return None
 
     async def portal_link(
@@ -529,7 +575,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
                     organization=organization_id, intent=intent, return_url=return_url
                 )
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, doing)
+            self._fail(error, doing)
         return link.link
 
     async def delete_user(self, user_id: str) -> None:
@@ -542,10 +588,10 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
             # permission. It is a 503 until a person fixes the key, as an
             # `invalid_client` is.
             raise ProviderUnavailable(
-                f"deleting the user: WorkOS refused ACME_WORKOS_API_KEY ({error.status_code})"
+                f"deleting the user: WorkOS refused {self._key} ({error.status_code})"
             ) from None
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, "deleting the user")
+            self._fail(error, "deleting the user")
 
     async def delete_organization(self, organization_id: str) -> None:
         try:
@@ -555,35 +601,41 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface):
         except (AuthenticationError, AuthorizationError) as error:
             # The process's credential, not the call, as on a user's deletion.
             raise ProviderUnavailable(
-                "deleting the organization: WorkOS refused ACME_WORKOS_API_KEY "
-                f"({error.status_code})"
+                f"deleting the organization: WorkOS refused {self._key} ({error.status_code})"
             ) from None
         except (WorkOSError, httpx.HTTPError) as error:
-            _translate(error, "deleting the organization")
+            self._fail(error, "deleting the organization")
 
     def verify_delivery(self, payload: bytes, signature: str | None) -> ProvidedDelivery:
         if self._webhook_secret is None:
-            raise ProviderUnavailable("ACME_WORKOS_WEBHOOK_SECRET is not set")
-        return verified(payload, signature, self._webhook_secret)
+            raise ProviderUnavailable(f"{self._settings}_WEBHOOK_SECRET is not set")
+        return verified(payload, signature, self._webhook_secret, self.issuer)
 
     def describe(self) -> str:
-        return f"identity provider: WorkOS ({self._base_url}, client {self._client_id})"
+        held = "" if self._api_key is not None else ", no key"
+        return (
+            f"identity provider, the {self._project}' project: WorkOS "
+            f"({self._base_url}, client {self._client_id}{held})"
+        )
 
     async def start(self) -> None:
         """Proves the key is this application's before the process serves:
         refused on `invalid_client`, which only a key of another application
         or another environment earns. WorkOS out of reach is said and does
-        not stop the start; the sign-ins say it again as a 503."""
+        not stop the start; the sign-ins say it again as a 503. A process
+        that holds no key has none to prove."""
+        if self._api_key is None:
+            return
         try:
             await self._workos.user_management.authenticate_with_code(code=CREDENTIAL_CHECK_CODE)
         except BadRequestError as error:
             if error.error == "invalid_client":
                 raise UnsafeIntegration(
-                    "ACME_WORKOS_API_KEY is not the API key of the WorkOS application "
+                    f"{self._key} is not the API key of the WorkOS application "
                     f"{self._client_id}: WorkOS answered invalid_client "
                     f"({error.error_description or 'no description'}). Make the key on "
-                    "that application's own API keys tab (Applications, Acme App, API "
-                    "keys), not under the environment's API Keys"
+                    f"that application's own API keys tab (Applications, {self._application}, "
+                    "API keys), not under the environment's API Keys"
                 ) from None
             if error.error != "invalid_grant":
                 log.warning(

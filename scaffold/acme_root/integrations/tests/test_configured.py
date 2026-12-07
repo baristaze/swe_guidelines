@@ -53,6 +53,37 @@ def test_workos_without_its_key_is_absent(key: str | None) -> None:
     assert "ACME_WORKOS_API_KEY" in provider.describe()
 
 
+def test_the_operators_project_holds_no_key_where_none_is_given() -> None:
+    """The API's: the client id and the webhook secret; the grant job's: the
+    key as well. Its absence is said by the operators' own setting."""
+    serving = IntegrationsConfiguredImpl(
+        settings(
+            identity_provider="workos",
+            workos_operators_client_id="client_ops",
+            workos_operators_webhook_secret="whsec_ops",
+        ),
+        "staging",
+        True,
+    )
+    operators = serving.get_operator_identity_provider()
+    assert isinstance(operators, IdentityProviderWorkOSImpl) and operators.configured
+    assert "no key" in operators.describe() and "client_ops" in operators.describe()
+    granting = IntegrationsConfiguredImpl(
+        settings(
+            identity_provider="workos",
+            workos_operators_client_id="client_ops",
+            workos_operators_api_key="sk_ops",
+        ),
+        "staging",
+        True,
+    )
+    assert "no key" not in granting.get_operator_identity_provider().describe()
+    none = IntegrationsConfiguredImpl(settings(identity_provider="workos"), "staging", True)
+    assert "ACME_WORKOS_OPERATORS_CLIENT_ID" in none.get_operator_identity_provider().describe()
+    twins = IntegrationsConfiguredImpl(settings(identity_provider="twin"), "local", False)
+    assert twins.get_operator_identity_provider().issuer != twins.get_identity_provider().issuer
+
+
 def test_workos_without_its_client_id_is_absent() -> None:
     root = IntegrationsConfiguredImpl(
         settings(identity_provider="workos", workos_api_key="sk_test"), "local", False
@@ -129,12 +160,16 @@ async def test_the_absent_provider_refuses_every_call() -> None:
         absent.revoke_invitation("i"),
         absent.accepted_invitation(organization_id="o", user_id="u", email="e@x.test"),
         absent.portal_link(organization_id="o", intent="sso", return_url="https://x"),
+        absent.ensure_user(email="e@x.test", external_id="i"),
     ):
         with pytest.raises(ProviderUnavailable, match="closed"):
             await call
     root = absent_integrations()
     await root.start()
-    assert root.describe() == [root.get_identity_provider().describe()]
+    assert root.describe() == [
+        root.get_identity_provider().describe(),
+        root.get_operator_identity_provider().describe(),
+    ]
     with pytest.raises(ProviderUnavailable, match="closed"):
         absent.verify_delivery(b"{}", "t=1, v1=x")
     await root.close()

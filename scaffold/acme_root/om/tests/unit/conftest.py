@@ -1,6 +1,6 @@
 """The fixtures the tenancy suites share: the memory storage over one
-outbox and one store of markers, the local infra, the TOTP clock, and the
-tenancy manager and the operator manager over them. A module that defines
+outbox and one store of markers, the local infra, and the tenancy manager
+and the operator manager over them. A module that defines
 a fixture of the same name keeps its own."""
 
 from pathlib import Path
@@ -16,7 +16,6 @@ from acme.om.tenancy import TenancyManagerInterface
 from acme.om.tenancy.impl.operator import TenancyOperatorManagerImpl, TenancyOperatorOptions
 from acme.om.tenancy.storage.impl.memory import TenancyStorageMemoryImpl
 
-from contracts.second_factor import TOTP_KEY, SteppingClock
 from contracts.tenancy import make_manager
 
 
@@ -43,18 +42,12 @@ def storage(
 
 
 @pytest.fixture
-def clock() -> SteppingClock:
-    return SteppingClock()
-
-
-@pytest.fixture
 def manager(
     storage: TenancyStorageMemoryImpl,
     infra: InfraLocalImpl,
     outbox: OutboxStorageMemoryImpl,
-    clock: SteppingClock,
 ) -> TenancyManagerInterface:
-    return make_manager(storage, infra, outbox=outbox, clock=clock)
+    return make_manager(storage, infra, outbox=outbox)
 
 
 @pytest.fixture
@@ -62,10 +55,7 @@ def operator(
     storage: TenancyStorageMemoryImpl,
     infra: InfraLocalImpl,
     outbox: OutboxStorageMemoryImpl,
-    clock: SteppingClock,
 ) -> TenancyOperatorManagerImpl:
     events = ChangeEventStorageMemoryImpl()
     relay = OutboxRelayImpl(outbox, events, infra.get_topics())
-    return TenancyOperatorManagerImpl(
-        storage, events, relay, TenancyOperatorOptions(totp_encryption_key=TOTP_KEY), clock
-    )
+    return TenancyOperatorManagerImpl(storage, events, relay, TenancyOperatorOptions())

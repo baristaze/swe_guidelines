@@ -50,7 +50,6 @@ from acme.om.tenancy.types.invitation import InvitationState
 from acme.om.tenancy.types.issued import IssuedLogin
 from acme.om.tenancy.types.org import Org, OrgKind
 
-from contracts.second_factor import TOTP_KEY, SteppingClock
 from contracts.signing_in import provider_login, signing_in
 from contracts.tenancy import request
 
@@ -79,12 +78,11 @@ def build(
         infra.get_cache(CacheScope.REALTIME_TICKET),
         TenancyOptions(
             local_login_mint=local_login_mint,
-            totp_encryption_key=TOTP_KEY,
             sign_in_redirect_uris=(CALLBACK,),
             sign_out_return_uris=(SIGNED_OUT,),
         ),
-        SteppingClock(),
         identity_provider=twin or IdentityProviderAbsentImpl(),
+        operator_identity_provider=IdentityProviderAbsentImpl(),
     )
     return manager if twin is None else signing_in(manager, twin)
 

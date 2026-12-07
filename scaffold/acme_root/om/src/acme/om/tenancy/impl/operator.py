@@ -1,29 +1,14 @@
 import logging
-from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
+from collections.abc import Mapping
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
-
-from pydantic import Field
 
 from acme.om.base import EMPTY_UUID, OmBase, new_id, utcnow
 from acme.om.change_events.storage import ChangeEventStorageInterface
 from acme.om.change_events.types.change_event import ChangeEvent
-from acme.om.context import (
-    CredentialKind,
-    OperatorContext,
-    OperatorPermission,
-    OperatorRole,
-    Role,
-)
-from acme.om.exceptions import (
-    Conflict,
-    InvalidCredential,
-    NotAuthorized,
-    NotFound,
-    PersonalOrgFixed,
-    ValidationFailed,
-)
+from acme.om.context import CredentialKind, OperatorContext, OperatorPermission, Role
+from acme.om.exceptions import NotFound, PersonalOrgFixed, ValidationFailed
 from acme.om.idempotency.types.attempt import Attempt
 from acme.om.outbox import OutboxRelayInterface
 from acme.om.outbox.types.row import OutboxRow
@@ -33,20 +18,11 @@ from acme.om.tenancy.impl.creates import (
     create_org_with_owner,
     user_payload,
 )
-from acme.om.tenancy.impl.shared import ended_by, exchange_sign_in, new_operator_token
-from acme.om.tenancy.impl.totp import TotpSealer, new_totp_secret
+from acme.om.tenancy.impl.shared import ended_by
 from acme.om.tenancy.operator import TenancyOperatorManagerInterface
-from acme.om.tenancy.rules import (
-    MAX_OPERATOR_TOKEN_TTL,
-    closed_org,
-    matching_totp_step,
-    operator_permissions_of,
-    otpauth_uri,
-)
+from acme.om.tenancy.rules import closed_org
 from acme.om.tenancy.storage import TenancyStorageInterface
 from acme.om.tenancy.types.auth_session import AuthSession
-from acme.om.tenancy.types.identity import Identity
-from acme.om.tenancy.types.issued import IssuedOperatorToken, IssuedTotpSecret
 from acme.om.tenancy.types.org import Org
 from acme.om.tenancy.types.page import OperatorTokenPage, OrgPage, UserPage
 from acme.om.tenancy.types.size import SystemSize
@@ -59,18 +35,10 @@ SIZE_WINDOW = timedelta(hours=24)
 """How far back from its count the traffic figures of the system's size look."""
 
 
-TOTP_ISSUER = "Acme"
-"""The name an authenticator app shows beside the operator's account."""
-
-
 class TenancyOperatorOptions(OmBase):
     max_limit: int = 200
     max_orgs_per_identity: int = MAX_ORGS_PER_IDENTITY
     """The tenant manager's bound, held the same on this plane."""
-    operator_token_ttl: timedelta = MAX_OPERATOR_TOKEN_TTL
-    """The longest an operator token lives; the tenant manager's, held the same."""
-    totp_encryption_key: str | None = Field(default=None, repr=False)
-    """The key the TOTP secrets are sealed under; the tenant manager's."""
 
 
 class TenancyOperatorManagerImpl(TenancyOperatorManagerInterface):
@@ -85,76 +53,13 @@ class TenancyOperatorManagerImpl(TenancyOperatorManagerInterface):
         change_events: ChangeEventStorageInterface,
         relay: OutboxRelayInterface,
         options: TenancyOperatorOptions,
-        clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._storage = storage
         self._change_events = change_events
         self._relay = relay
         self._options = options
-        self._totp = TotpSealer(options.totp_encryption_key)
-        self._clock = clock
 
     # The operator's own credentials.
-
-    async def enrol_totp(self, admin: OperatorContext) -> IssuedTotpSecret:
-        identity = await self._identity(admin)
-        if identity.totp_enrolled:
-            raise Conflict("a second factor is enrolled already")
-        admin.require(OperatorPermission.ENROL)
-        secret = new_totp_secret()
-        sealed = self._totp.seal(identity.id, secret)
-        if not await self._storage.write_totp_secret(identity.id, sealed, utcnow()):
-            raise Conflict("a second factor is enrolled already")
-        log.info("operator %s minted a second factor", admin.identity_id)
-        return IssuedTotpSecret(otpauth_uri=otpauth_uri(secret, identity.email, TOTP_ISSUER))
-
-    async def confirm_totp(self, admin: OperatorContext, totp_code: str) -> Identity:
-        identity = await self._identity(admin)
-        if identity.totp_enrolled:
-            raise Conflict("a second factor is enrolled already")
-        admin.require(OperatorPermission.ENROL)
-        if identity.totp_secret is None:
-            raise ValidationFailed("mint a second factor before confirming it")
-        secret = self._totp.open(identity.id, identity.totp_secret)
-        step = matching_totp_step(secret, totp_code, self._clock())
-        if step is None:
-            raise ValidationFailed("the code does not match; check the authenticator's clock")
-        if not await self._storage.confirm_totp(identity.id, step, utcnow()):
-            raise Conflict("the second factor changed meanwhile; enrol again")
-        log.info("operator %s confirmed a second factor", admin.identity_id)
-        return await self._identity(admin)
-
-    async def issue_operator_token(
-        self,
-        admin: OperatorContext,
-        operator_role: OperatorRole,
-        expires_in: timedelta | None = None,
-    ) -> IssuedOperatorToken:
-        # A token never mints a token, and a sign-in alone never mints one:
-        # the stage must come from a sign-in that verified a code.
-        if admin.credential_kind is not CredentialKind.LOGIN or not admin.second_factor:
-            raise NotAuthorized("an operator token is minted from a sign-in with a second factor")
-        admin.require(OperatorPermission.MINT)
-        entry = admin.operator_entry
-        if entry is None or not operator_permissions_of(operator_role) <= operator_permissions_of(
-            entry
-        ):
-            raise NotAuthorized(f"operator lacks {operator_role.value}")
-        found = await self._storage.read_auth_session_by_id(admin.credential_id)
-        if found is None:
-            raise InvalidCredential("the sign-in behind the mint is gone")
-        issued, token = new_operator_token(
-            admin.identity_id, operator_role, expires_in, self._options.operator_token_ttl
-        )
-        # The sign-in is exchanged once: it ends in the write that lands the
-        # token, so a sign-in makes one token, as it makes one session.
-        await exchange_sign_in(
-            self._storage, EMPTY_UUID, token, ended_by(found[1], admin.identity_id, utcnow())
-        )
-        log.info(
-            "operator %s minted %s token %s", admin.identity_id, operator_role.value, issued.id
-        )
-        return issued
 
     async def get_operator_tokens(
         self, admin: OperatorContext, after: UUID | None, limit: int
@@ -192,12 +97,6 @@ class TenancyOperatorManagerImpl(TenancyOperatorManagerInterface):
             admin.credential_id,
         )
         return revoked
-
-    async def _identity(self, admin: OperatorContext) -> Identity:
-        identity = await self._storage.read_identity(admin.identity_id)
-        if identity is None:
-            raise NotFound(f"identity {admin.identity_id} not found")
-        return identity
 
     # Across every tenant.
 

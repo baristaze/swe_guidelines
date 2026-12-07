@@ -1,7 +1,6 @@
 import logging
 import secrets
-from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import UUID
 
 from acme.integrations.exceptions import (
@@ -12,20 +11,23 @@ from acme.integrations.exceptions import (
 )
 from acme.integrations.identity import (
     DeviceAuthorization,
+    IdentityProjectInterface,
     IdentityProviderInterface,
+    OperatorIdentityProviderInterface,
     ProvidedOrganization,
     ProvidedSignIn,
 )
 from acme.om.base import EMPTY_UUID, new_id, utcnow
-from acme.om.context import CredentialKind, IdentityContext, RequestContext, Role
+from acme.om.context import CredentialKind, IdentityContext, OperatorRole, RequestContext, Role
 from acme.om.exceptions import (
     Conflict,
     CredentialExpired,
     EmailNotVerified,
     InvalidCredential,
     MembershipLimitReached,
+    NotAnOperator,
+    NotAuthorized,
     NotFound,
-    SignInDelayed,
     SignInPending,
     SignInRefused,
     SignInSlowDown,
@@ -46,19 +48,18 @@ from acme.om.tenancy.impl.shared import (
     exchange_sign_in,
     memberships_of,
     mint_token,
+    new_operator_token,
     principal_in,
     provider_logout_url,
 )
-from acme.om.tenancy.impl.totp import TotpSealer
 from acme.om.tenancy.rules import (
     check_email,
     deadline_kept,
     email_digest,
     hash_token,
     is_platform_email,
-    matching_totp_step,
+    operator_permissions_of,
     pkce_challenge,
-    sign_in_delay,
     sso_joins,
 )
 from acme.om.tenancy.sign_in import TenancySignInManagerInterface
@@ -69,6 +70,7 @@ from acme.om.tenancy.types.invitation import Invitation, InvitationState
 from acme.om.tenancy.types.issued import (
     IssuedAuthSession,
     IssuedLogin,
+    IssuedOperatorToken,
     OrgMembership,
     SignedOut,
     SignInStart,
@@ -86,17 +88,16 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
         storage: TenancyStorageInterface,
         relay: OutboxRelayInterface,
         options: TenancyOptions,
-        clock: Callable[[], datetime] = utcnow,
         *,
         identity_provider: IdentityProviderInterface,
+        operator_identity_provider: OperatorIdentityProviderInterface,
     ) -> None:
         self._storage = storage
         self._relay = relay
         self._options = options
         self._provider = identity_provider
-        self._totp = TotpSealer(options.totp_encryption_key)
-        # The TOTP time step is read from this clock, so a test can step it.
-        self._clock = clock
+        # The operators' project: a person's one way onto the operator plane.
+        self._operators = operator_identity_provider
 
     async def sign_in_url(
         self,
@@ -146,27 +147,47 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
         return await self._signed_in(rctx, signed_in)
 
     async def start_device_sign_in(self, rctx: RequestContext) -> DeviceAuthorization:
-        try:
-            return await self._provider.start_device(deadline=rctx.deadline)
-        except ProviderUnavailable as error:
-            raise Unavailable(f"sign-in is not available: {error.message}") from None
-        except ProviderRefused as error:
-            raise SignInRefused(f"the sign-in was refused: {error.message}") from None
+        return await _start_device(self._provider, rctx)
 
     async def finish_device_sign_in(self, rctx: RequestContext, device_code: str) -> IssuedLogin:
-        try:
-            signed_in = await self._provider.authenticate_device(
-                device_code, deadline=rctx.deadline
-            )
-        except DeviceSlowDown:
-            raise SignInSlowDown("asked too often; wait longer before asking again") from None
-        except DevicePending:
-            raise SignInPending("the sign-in is not confirmed yet") from None
-        except ProviderUnavailable as error:
-            raise Unavailable(f"sign-in is not available: {error.message}") from None
-        except ProviderRefused as error:
-            raise SignInRefused(f"the sign-in was refused: {error.message}") from None
-        return await self._signed_in(rctx, signed_in)
+        signed_in = await _finish_device(self._provider, rctx, device_code)
+        # A terminal has no browser to send to the provider's logout, so the
+        # sign-in keeps no provider session.
+        return await self._signed_in(rctx, signed_in.model_copy(update={"session_id": None}))
+
+    async def start_operator_sign_in(self, rctx: RequestContext) -> DeviceAuthorization:
+        return await _start_device(self._operators, rctx)
+
+    async def finish_operator_sign_in(
+        self, rctx: RequestContext, device_code: str, operator_role: OperatorRole
+    ) -> IssuedOperatorToken:
+        signed_in = await _finish_device(self._operators, rctx, device_code)
+        # By the operators' project's issuer and subject alone: a customer's
+        # account that shares the address is another user of another project,
+        # and links nothing here (ADR 0109).
+        identity = await self._storage.read_identity_by_operator_subject(
+            self._operators.issuer, signed_in.user.id
+        )
+        if identity is None or identity.operator_role is None:
+            raise NotAnOperator("no operator is linked to this sign-in; ask for a grant")
+        entry = identity.operator_role
+        if not operator_permissions_of(operator_role) <= operator_permissions_of(entry):
+            raise NotAuthorized(f"the entry grants {entry.value}, not {operator_role.value}")
+        issued, token = new_operator_token(
+            identity.id,
+            operator_role,
+            None,
+            self._options.operator_token_ttl,
+            provider_session_id=signed_in.session_id,
+        )
+        await create_auth_session(self._storage, EMPTY_UUID, token)
+        log.info(
+            "operator %s signed in through the operators' project: %s token %s",
+            identity.id,
+            operator_role.value,
+            issued.id,
+        )
+        return issued
 
     async def mint_local_login(
         self, rctx: RequestContext, email: str, display_name: str = ""
@@ -187,53 +208,6 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             await memberships_of(self._storage, identity.id, self._options.max_orgs_per_identity),
         )
         return await self._issue_login(identity, memberships)
-
-    async def verify_second_factor(self, ictx: IdentityContext, totp_code: str) -> IssuedLogin:
-        if ictx.credential_kind is not CredentialKind.LOGIN:
-            raise InvalidCredential("a second factor is verified on a sign-in credential")
-        identity = await self._storage.read_identity(ictx.identity_id)
-        if identity is None:
-            raise InvalidCredential("the identity is gone")
-        digest = email_digest(identity.email)
-        now = utcnow()
-        # A run of wrong codes for the email makes the next one wait, counted
-        # in the tenancy role's own storage, so it holds when the cache is
-        # down and whatever address the guesses come from.
-        run = await self._storage.read_sign_in_delay(digest)
-        if run is not None:
-            wait = sign_in_delay(
-                run.failures,
-                run.last_failed_at,
-                now,
-                free=self._options.sign_in_free_failures,
-                base=self._options.sign_in_delay_base,
-                cap=self._options.sign_in_delay_cap,
-            )
-            if wait > timedelta(0):
-                raise SignInDelayed(wait)
-        if not await self._second_factor_holds(identity, totp_code):
-            await self._storage.record_failed_sign_in(digest, now)
-            raise InvalidCredential("the code is wrong or was used already")
-        if run is not None:
-            await self._storage.clear_failed_sign_ins(digest)
-        memberships = await memberships_of(
-            self._storage, identity.id, self._options.max_orgs_per_identity
-        )
-        presented = await self._storage.read_auth_session_by_id(ictx.credential_id)
-        if presented is None:
-            raise InvalidCredential("the sign-in behind the code is gone")
-        _, sign_in = presented
-        # The new sign-in stands for the same visit to the provider as the one
-        # that presented the code, so it carries the same provider session,
-        # and it ends that one in the write that lands it: a person holds one
-        # sign-in at a time, as a tab holds one session (ADR 0068).
-        token, verified = self._new_login(
-            identity, second_factor_at=now, provider_session_id=sign_in.provider_session_id
-        )
-        await exchange_sign_in(
-            self._storage, EMPTY_UUID, verified, ended_by(sign_in, identity.id, now)
-        )
-        return IssuedLogin(token=token, expires_at=verified.expires_at, memberships=memberships)
 
     async def _signed_in(self, rctx: RequestContext, signed_in: ProvidedSignIn) -> IssuedLogin:
         """The identity the provider vouched for, found, linked, or made, and
@@ -477,18 +451,6 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             pass
         return await memberships_of(self._storage, identity.id, self._options.max_orgs_per_identity)
 
-    async def _second_factor_holds(self, identity: Identity, code: str) -> bool:
-        """The code matches the identity's enrolled secret in the window around
-        now, and its step was not used before: the step is recorded in one
-        conditional write, so of two sign-ins presenting one code, one passes."""
-        if not identity.totp_enrolled or identity.totp_secret is None:
-            raise ValidationFailed("no second factor is enrolled for this sign-in")
-        secret = self._totp.open(identity.id, identity.totp_secret)
-        step = matching_totp_step(secret, code, self._clock())
-        if step is None:
-            return False
-        return await self._storage.use_totp_step(identity.id, step)
-
     async def _issue_login(
         self,
         identity: Identity,
@@ -502,11 +464,7 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
         return IssuedLogin(token=token, expires_at=session.expires_at, memberships=memberships)
 
     def _new_login(
-        self,
-        identity: Identity,
-        *,
-        second_factor_at: datetime | None = None,
-        provider_session_id: str | None = None,
+        self, identity: Identity, *, provider_session_id: str | None = None
     ) -> tuple[str, AuthSession]:
         """A sign-in credential and the row that keeps it, as its digest."""
         now = utcnow()
@@ -521,7 +479,6 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             token_hash=hash_token(token),
             credential_kind=CredentialKind.LOGIN,
             expires_at=now + self._options.login_ttl,
-            second_factor_at=second_factor_at,
             provider_session_id=provider_session_id,
         )
         return token, session
@@ -646,9 +603,14 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
                 ictx.credential_kind.value,
                 ended.id,
             )
+        # An operator token's session is the operators' project's, which a
+        # terminal signed in to and no browser holds: nothing to send there.
+        operator = ictx.credential_kind is CredentialKind.OPERATOR_TOKEN
         return SignedOut(
             auth_session=ended,
-            provider_logout_url=provider_logout_url(self._provider, ended, return_to),
+            provider_logout_url=None
+            if operator
+            else provider_logout_url(self._provider, ended, return_to),
         )
 
     def _revocation_row(
@@ -675,3 +637,33 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
         never lists a person's places or enters a tenant."""
         if ictx.credential_kind is CredentialKind.OPERATOR_TOKEN:
             raise InvalidCredential("an operator token reaches the operator plane only")
+
+
+async def _start_device(
+    project: IdentityProjectInterface, rctx: RequestContext
+) -> DeviceAuthorization:
+    """A device sign-in started at one project of the provider."""
+    try:
+        return await project.start_device(deadline=rctx.deadline)
+    except ProviderUnavailable as error:
+        raise Unavailable(f"sign-in is not available: {error.message}") from None
+    except ProviderRefused as error:
+        raise SignInRefused(f"the sign-in was refused: {error.message}") from None
+
+
+async def _finish_device(
+    project: IdentityProjectInterface, rctx: RequestContext, device_code: str
+) -> ProvidedSignIn:
+    """The poll of a device sign-in at one project: the sign-in once the
+    person confirmed it. A device code another project issued is unknown to
+    this one, and refused."""
+    try:
+        return await project.authenticate_device(device_code, deadline=rctx.deadline)
+    except DeviceSlowDown:
+        raise SignInSlowDown("asked too often; wait longer before asking again") from None
+    except DevicePending:
+        raise SignInPending("the sign-in is not confirmed yet") from None
+    except ProviderUnavailable as error:
+        raise Unavailable(f"sign-in is not available: {error.message}") from None
+    except ProviderRefused as error:
+        raise SignInRefused(f"the sign-in was refused: {error.message}") from None

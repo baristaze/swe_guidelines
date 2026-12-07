@@ -1,7 +1,7 @@
 """The tenancy storage cases of the methods the sign-in delegate calls:
-the identities and their link to the identity provider, the second factor,
-the sign-in delays, the sign-ins and the sessions they are exchanged for,
-and the places an identity holds. The fixtures and the builders it shares
+the identities and their links to the identity provider's two projects, the
+operator tokens the operators' project's events end, the sign-ins and the
+sessions they are exchanged for, and the places an identity holds. The fixtures and the builders it shares
 are in `contracts/tenancy_storage.py`, and the cases named in
 `CROSS_TENANT_CASES` are the tenant fence's evidence, as there."""
 
@@ -45,6 +45,10 @@ CROSS_TENANT_CASES: frozenset[str] = frozenset(
 tenant's identifier is in this module. `test_storage_exceptions.py` adds
 up the sets of every module that names the interface and holds them to
 every method that takes a tenant, so a new method arrives with its case."""
+
+
+OPERATORS = "https://operators.issuer.test"
+"""The operators' project's issuer, as a test names it."""
 
 
 class TenancySignInStorageContract(TenancyStorageFixtures):
@@ -328,40 +332,6 @@ class TenancySignInStorageContract(TenancyStorageFixtures):
         )
         assert await storage.read_auth_session(org.id, new.id) is None
 
-    async def test_exchange_sign_in_lands_an_operator_token_in_the_system_scope(
-        self, storage: TenancyStorageInterface
-    ) -> None:
-        """A sign-in with its second factor mints one operator token: the
-        token lands beside the sign-in, in the system scope, and the sign-in
-        ends in the same commit, so a second mint with it lands nothing."""
-        sign_in = make_sign_in(new_id(), uuid4().hex)
-        await storage.write_auth_session(EMPTY_UUID, sign_in)
-        token = make_operator_token(sign_in.identity_id, uuid4().hex)
-        ended = sign_in.model_copy(update={"revoked_at": utcnow()})
-        await storage.exchange_sign_in(EMPTY_UUID, token, ended)
-        assert await storage.read_auth_session_by_id(sign_in.id) == (EMPTY_UUID, ended)
-        assert await storage.read_auth_session_by_digest(token.token_hash) == (EMPTY_UUID, token)
-        again = make_operator_token(sign_in.identity_id, uuid4().hex)
-        with pytest.raises(Conflict):
-            await storage.exchange_sign_in(EMPTY_UUID, again, ended)
-        assert await storage.read_auth_session_by_digest(again.token_hash) is None
-
-    async def test_failed_sign_ins_made_at_once_are_each_counted(
-        self, storage: TenancyStorageInterface
-    ) -> None:
-        # Guesses at one email arrive together; the count moves in the
-        # statement, so none of them is lost to a read written back by
-        # another. The email need not belong to anyone.
-        digest = email_digest(f"{uuid4().hex}@example.test")
-        assert await storage.read_sign_in_delay(digest) is None
-        failed_at = utcnow()
-        await race(*(storage.record_failed_sign_in(digest, failed_at) for _ in range(5)))
-        counted = await storage.read_sign_in_delay(digest)
-        assert counted is not None
-        assert (counted.failures, counted.last_failed_at) == (5, failed_at)
-        await storage.clear_failed_sign_ins(digest)
-        assert await storage.read_sign_in_delay(digest) is None
-
     async def test_the_email_digest_finds_the_identity_the_rule_names(
         self, storage: TenancyStorageInterface
     ) -> None:
@@ -411,29 +381,77 @@ class TenancySignInStorageContract(TenancyStorageFixtures):
         assert await storage.read_identity(identity.id) == changed
         assert [r.org_id for r in await claim_all(outbox) if r.id == row.id] == [EMPTY_UUID]
 
-    async def test_a_totp_secret_is_minted_confirmed_and_each_step_used_once(
+    # The operators' project's link.
+
+    async def test_an_operator_is_found_by_the_operators_issuer_and_subject_alone(
         self, storage: TenancyStorageInterface
     ) -> None:
-        identity = make_identity()
+        """The customers' issuer and subject, and the address, find no
+        operator: the link is a pair of its own, one identity per user."""
+        subject = f"user_{uuid4().hex}"
+        identity = make_identity(operator_role=OperatorRole.READ).model_copy(
+            update={
+                "issuer": OPERATORS,
+                "subject": subject,
+                "operator_issuer": OPERATORS,
+                "operator_subject": subject,
+            }
+        )
         await storage.write_identity(identity)
+        assert await storage.read_identity_by_operator_subject(OPERATORS, subject) == identity
+        assert (
+            await storage.read_identity_by_operator_subject("https://other.test", subject) is None
+        )
+        unlinked = make_identity().model_copy(
+            update={"issuer": OPERATORS, "subject": f"user_{uuid4().hex}"}
+        )
+        await storage.write_identity(unlinked)
+        assert unlinked.subject is not None
+        assert await storage.read_identity_by_operator_subject(OPERATORS, unlinked.subject) is None
+        second = make_identity().model_copy(
+            update={"operator_issuer": OPERATORS, "operator_subject": subject}
+        )
+        with pytest.raises(UniqueKeyTaken):
+            await storage.write_identity(second)
+        assert await storage.read_identity(second.id) is None
+
+    async def test_the_operators_events_end_live_operator_tokens_by_session_or_identity(
+        self, storage: TenancyStorageInterface
+    ) -> None:
+        """One statement each, of the system scope's live operator tokens: a
+        session's ends its own, an identity's every one it holds. A sign-in,
+        a tenant session, an ended or expired token, and another identity's
+        stay as they were."""
+        identity_id, other_id = new_id(), new_id()
+        session_id = f"session_{uuid4().hex}"
+        minted = make_operator_token(identity_id, uuid4().hex).model_copy(
+            update={"provider_session_id": session_id}
+        )
+        sibling = make_operator_token(identity_id, uuid4().hex)
+        expired = make_operator_token(identity_id, uuid4().hex, ttl=timedelta(seconds=-1))
+        sign_in = make_sign_in(identity_id, uuid4().hex).model_copy(
+            update={"provider_session_id": session_id}
+        )
+        others = make_operator_token(other_id, uuid4().hex)
+        for row in (minted, sibling, expired, sign_in, others):
+            await storage.write_auth_session(EMPTY_UUID, row)
+        tenant = make_auth_session(identity_id, new_id(), uuid4().hex)
+        org_id = new_id()
+        await storage.write_auth_session(org_id, tenant)
+        with pytest.raises(ValueError):
+            await storage.end_operator_tokens(utcnow())
         now = utcnow()
-        assert not await storage.confirm_totp(identity.id, 10, now), "no secret yet"
-        assert not await storage.use_totp_step(identity.id, 10), "nothing is enrolled"
-        assert await storage.write_totp_secret(identity.id, "v1.first", now)
-        assert await storage.write_totp_secret(identity.id, "v1.second", now), "unconfirmed"
-        assert await storage.confirm_totp(identity.id, 10, now)
-        assert not await storage.confirm_totp(identity.id, 11, now), "confirmed once"
-        assert not await storage.write_totp_secret(identity.id, "v1.third", now), "enrolled"
-        stored = await storage.read_identity(identity.id)
-        assert stored is not None and stored.totp_enrolled
-        assert (stored.totp_secret, stored.totp_last_step) == ("v1.second", 10)
-        assert stored.totp_confirmed_at == now
-        # A step is accepted once, and never one before the last.
-        assert not await storage.use_totp_step(identity.id, 10)
-        assert not await storage.use_totp_step(identity.id, 9)
-        run = await race(*(storage.use_totp_step(identity.id, 11) for _ in range(5)))
-        assert run.outcomes.count(True) == 1, run.summary()
-        assert not await storage.write_totp_secret(new_id(), "v1.x", now), "no such identity"
+        assert await storage.end_operator_tokens(now, provider_session_id=session_id) == 1
+        found = await storage.read_auth_session_by_id(minted.id)
+        assert found is not None and found[1].revoked_at == now
+        assert found[1].updated_by == EMPTY_UUID
+        assert await storage.end_operator_tokens(now, provider_session_id=session_id) == 0
+        assert await storage.end_operator_tokens(now, identity_id=identity_id) == 1
+        found = await storage.read_auth_session_by_id(sibling.id)
+        assert found is not None and found[1].revoked_at == now
+        for kept in (expired, sign_in, others):
+            assert await storage.read_auth_session_by_id(kept.id) == (EMPTY_UUID, kept)
+        assert await storage.read_auth_session(org_id, tenant.id) == tenant
 
     # The identity provider's link.
 

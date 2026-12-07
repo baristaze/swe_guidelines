@@ -19,7 +19,6 @@ from acme.om.tenancy.types.invitation import Invitation, InvitationState
 from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.org import Org
-from acme.om.tenancy.types.sign_in_delay import SignInDelay
 from acme.om.tenancy.types.size import SystemSize
 from acme.om.tenancy.types.socket_ticket import SocketTicket
 from acme.om.tenancy.types.user import User
@@ -34,7 +33,6 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
         super().__init__(outbox)
         self._markers = markers
         self._identities: dict[UUID, Identity] = {}
-        self._sign_in_delays: dict[str, SignInDelay] = {}
         self._orgs: MemoryTable[Org] = {}
         self._users: MemoryTable[User] = {}
         self._memberships: MemoryTable[Membership] = {}
@@ -69,6 +67,48 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
             None,
         )
 
+    async def read_identity_by_operator_subject(self, issuer: str, subject: str) -> Identity | None:
+        return next(
+            (
+                i
+                for i in self._identities.values()
+                if i.operator_issuer == issuer and i.operator_subject == subject
+            ),
+            None,
+        )
+
+    async def end_operator_tokens(
+        self,
+        at: datetime,
+        *,
+        identity_id: UUID | None = None,
+        provider_session_id: str | None = None,
+    ) -> int:
+        if (identity_id is None) == (provider_session_id is None):
+            raise ValueError("an identity or a provider session, and not both")
+        async with self._lock:
+            ended = [
+                session
+                for session in self._rows(self._auth_sessions, EMPTY_UUID)
+                if session.credential_kind is CredentialKind.OPERATOR_TOKEN
+                and session.revoked_at is None
+                and session.expires_at > at
+                and (
+                    session.identity_id == identity_id
+                    if identity_id is not None
+                    else session.provider_session_id == provider_session_id
+                )
+            ]
+            for session in ended:
+                self._put(
+                    self._auth_sessions,
+                    EMPTY_UUID,
+                    session.model_copy(
+                        update={"revoked_at": at, "updated_at": at, "updated_by": EMPTY_UUID}
+                    ),
+                )
+            return len(ended)
+
     async def write_identity(
         self, identity: Identity, outbox_rows: tuple[OutboxRow, ...] = ()
     ) -> None:
@@ -90,10 +130,7 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
                 if session.identity_id == identity.id
                 and session.revoked_at is None
                 and session.expires_at > at
-                and (
-                    session.credential_kind is CredentialKind.OPERATOR_TOKEN
-                    or session.second_factor_at is not None
-                )
+                and session.credential_kind is CredentialKind.OPERATOR_TOKEN
             ]
             self._land(EMPTY_UUID, outbox_rows)
             self._identities[identity.id] = identity
@@ -118,61 +155,10 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
             self._identities[identity_id] = identity.model_copy(update=values)
             return True
 
-    async def write_totp_secret(self, identity_id: UUID, sealed: str, at: datetime) -> bool:
-        return await self._update_identity(
-            identity_id,
-            lambda i: i.totp_confirmed_at is None,
-            totp_secret=sealed,
-            totp_last_step=None,
-            updated_at=at,
-        )
-
     async def write_time_zone(self, identity_id: UUID, time_zone: str, at: datetime) -> bool:
         return await self._update_identity(
             identity_id, lambda _: True, time_zone=time_zone, updated_at=at
         )
-
-    async def confirm_totp(self, identity_id: UUID, step: int, at: datetime) -> bool:
-        return await self._update_identity(
-            identity_id,
-            lambda i: i.totp_secret is not None and i.totp_confirmed_at is None,
-            totp_confirmed_at=at,
-            totp_last_step=step,
-            updated_at=at,
-        )
-
-    async def use_totp_step(self, identity_id: UUID, step: int) -> bool:
-        return await self._update_identity(
-            identity_id,
-            lambda i: (
-                i.totp_confirmed_at is not None
-                and (i.totp_last_step is None or i.totp_last_step < step)
-            ),
-            totp_last_step=step,
-        )
-
-    async def read_sign_in_delay(self, email_digest: str) -> SignInDelay | None:
-        return self._sign_in_delays.get(email_digest)
-
-    async def record_failed_sign_in(self, email_digest: str, at: datetime) -> None:
-        async with self._lock:
-            run = self._sign_in_delays.get(email_digest)
-            self._sign_in_delays[email_digest] = SignInDelay(
-                email_digest=email_digest,
-                failures=1 if run is None else run.failures + 1,
-                last_failed_at=at,
-            )
-
-    async def clear_failed_sign_ins(self, email_digest: str) -> None:
-        self._sign_in_delays.pop(email_digest, None)
-
-    async def purge_sign_in_delays(self, before: datetime, limit: int) -> int:
-        gone = [key for key, run in self._sign_in_delays.items() if run.last_failed_at < before][
-            :limit
-        ]
-        for key in gone:
-            del self._sign_in_delays[key]
-        return len(gone)
 
     def _require_email_free(self, identity: Identity) -> None:
         self._require_free(
@@ -188,6 +174,18 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
                 identity,
                 lambda other: other.issuer == identity.issuer and other.subject == identity.subject,
                 "uq_identities_issuer_subject",
+            )
+        # uq_identities_operator_issuer_subject: one identity per user of the
+        # operators' project.
+        if identity.operator_subject is not None:
+            self._require_free(
+                self._identities.values(),
+                identity,
+                lambda other: (
+                    other.operator_issuer == identity.operator_issuer
+                    and other.operator_subject == identity.operator_subject
+                ),
+                "uq_identities_operator_issuer_subject",
             )
 
     async def read_org(self, org_id: UUID) -> Org | None:
@@ -504,7 +502,6 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
             for user_id, (org_id, _) in list(self._users.items()):
                 if theirs(org_id, user_id):
                     del self._users[user_id]
-            self._sign_in_delays.pop(digest_of(email), None)
             del self._identities[identity_id]
             for row in (*outbox_rows, *revoked):
                 self._land(row.org_id, (row,))

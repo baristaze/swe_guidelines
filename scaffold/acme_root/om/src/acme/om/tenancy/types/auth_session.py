@@ -16,7 +16,6 @@ class AuthSession(Identifiable, Trackable):
         "expires_at",
         "revoked_at",
         "last_seen_at",
-        "second_factor_at",
         "operator_role",
         "provider_session_id",
     )
@@ -32,14 +31,14 @@ class AuthSession(Identifiable, Trackable):
     # When the session was last presented, for the idle lifetime; None for a
     # row no request has touched since it was written.
     last_seen_at: datetime | None = None
-    # A sign-in that verified a TOTP code records when; the operator gate
-    # admits an enrolled operator only on a sign-in that carries it.
-    second_factor_at: datetime | None = None
     # An operator token's one permission; None on every other kind.
     operator_role: OperatorRole | None = None
     # The identity provider's own session in the browser that signed in, when
     # the sign-in left one (AuthKit's, through its hosted page): the sign-out
     # ends it too. Carried from the sign-in to every session exchanged from
     # it. Not a secret, and never on the wire but in the sign-out's answer;
-    # None for the device sign-in, the local mint, and an operator token.
+    # None for the customers' device sign-in and the local mint. On a
+    # person's operator token, the operators' project's session that minted
+    # it, which that project's `session.revoked` event names to end it; None
+    # on a token the grant job minted.
     provider_session_id: str | None = None

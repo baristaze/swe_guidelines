@@ -48,7 +48,7 @@ from acme.om.tenancy.types.user import User
 from acme.om.work.types.work_item import WorkKind, work_row_kind
 
 from contracts.change_event_storage import make_change_event
-from contracts.second_factor import TOTP_KEY, SteppingClock, enrolled_operator
+from contracts.operator_sign_in import signed_in_operator
 from contracts.signing_in import provider_login, tenancy_signing_in
 
 APP = AppContext(type=AppType.CLI, version="cli@test")
@@ -85,20 +85,11 @@ class Plane:
         self.storage = TenancyStorageMemoryImpl(self.outbox, IdempotencyStorageMemoryImpl())
         relay = RecordingRelay(self.outbox, self.events, infra.get_topics())
         self.relay = relay
-        self.clock = SteppingClock()
         self.manager = tenancy_signing_in(
-            self.storage,
-            relay,
-            infra.get_cache(CacheScope.REALTIME_TICKET),
-            TenancyOptions(totp_encryption_key=TOTP_KEY),
-            self.clock,
+            self.storage, relay, infra.get_cache(CacheScope.REALTIME_TICKET), TenancyOptions()
         )
         self.operator = TenancyOperatorManagerImpl(
-            self.storage,
-            self.events,
-            relay,
-            TenancyOperatorOptions(max_limit=3, totp_encryption_key=TOTP_KEY),
-            self.clock,
+            self.storage, self.events, relay, TenancyOperatorOptions(max_limit=3)
         )
 
     async def worker_deletes(self, org_id: UUID, admin: OperatorContext) -> Org:
@@ -111,13 +102,11 @@ class Plane:
         return deleted
 
     async def admit(self, role: OperatorRole, email: str) -> OperatorContext:
-        """An operator with the given role, seeded into an org of their own and
-        signed in with a second factor."""
-        await self.manager.bootstrap(
-            request(), email, email.split("@")[0], email, "Op", operator_role=role
-        )
-        admin, _ = await enrolled_operator(self.manager, self.operator, self.clock, email)
-        return admin
+        """An operator with the given role, seeded into an org of their own,
+        granted, and signed in through the operators' project."""
+        await self.manager.bootstrap(request(), email, email.split("@")[0], email, "Op")
+        await self.manager.grant_operator(request(), email, role)
+        return await signed_in_operator(self.manager, email, role)
 
 
 @pytest.fixture
@@ -432,7 +421,8 @@ async def test_the_sweeps_tally_counts_the_living_and_the_last_day(
     # The two operators' own orgs count, as does each operator's user in them,
     # and every person's personal org and their user there.
     assert (tally.tenants, tally.users) == (7, 8)
-    assert tally.change_events_last_24h == 3
+    # The two seeded, the member added, and each operator's grant.
+    assert tally.change_events_last_24h == 5
     assert before <= tally.counted_at <= utcnow()
     assert tally.counted_at - tally.since == timedelta(hours=24)  # the window ends at the count
     assert await plane.operator.size(reader) == tally
