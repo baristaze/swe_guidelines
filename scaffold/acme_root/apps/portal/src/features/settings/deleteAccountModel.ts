@@ -1,11 +1,21 @@
 // Pure: what the "Delete my account" card says and when it lets the person
 // go on. The person types their account's email to say they mean it; the
 // server checks the same, forgiving space and letter case as it does.
-import { ApiError, type OwnedOrg } from "@acme/client";
+import { ApiError, type OwnedOrg, type tenancy } from "@acme/client";
 import { errorMessage } from "../../app/errorMessage";
 
-/** What happens to an account's data, said before and after. */
-export const GONE_LINE = "Gone now, and gone from backups within 7 days.";
+/** A count of days, as a sentence says it. */
+export function days(count: number): string {
+  return `${count} ${count === 1 ? "day" : "days"}`;
+}
+
+/** What happens to an account's data, said before and after. How long the
+ * backups hold it is the deployment's number, read from the API; until it
+ * comes, and where there are no backups, the line says the rest. */
+export function goneLine(retention: tenancy.RetentionView | undefined): string {
+  const backups = retention?.backup_days;
+  return backups ? `Gone now, and gone from backups within ${days(backups)}.` : "Gone now.";
+}
 
 /** Whether what was typed is the account's email. */
 export function confirms(typed: string, email: string | undefined): boolean {

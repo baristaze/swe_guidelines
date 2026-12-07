@@ -30,6 +30,7 @@ export type DeleteAccountRequest = Schemas["DeleteAccountRequest"];
 export type AccountDeletedView = Schemas["AccountDeletedView"];
 export type DeleteOrgRequest = Schemas["DeleteOrgRequest"];
 export type OrgDeletedView = Schemas["OrgDeletedView"];
+export type RetentionView = Schemas["RetentionView"];
 export type ApiKeyView = Schemas["ApiKeyView"];
 export type ApiKeyPageView = Schemas["ApiKeyPageView"];
 export type AddApiKeyRequest = Schemas["AddApiKeyRequest"];

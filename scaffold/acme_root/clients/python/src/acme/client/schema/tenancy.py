@@ -13,9 +13,9 @@ from . import common
 class AccountDeletedView(BaseModel):
     """
     The account is gone: `deleted_at` is when. The database's backups
-    still hold it until they expire, seven days on. `provider_logout_url` is
-    where the browser goes next, as on a sign-out; null when the sign-in
-    left no session there.
+    still hold it until they expire, the retention's `backup_days` on.
+    `provider_logout_url` is where the browser goes next, as on a sign-out;
+    null when the sign-in left no session there.
     """
 
     deleted_at: Annotated[AwareDatetime, Field(title='Deleted At')]
@@ -365,6 +365,19 @@ class OrgView(BaseModel):
     kind: OrgKind
     name: Annotated[str, Field(title='Name')]
     slug: Annotated[str, Field(title='Slug')]
+
+
+class RetentionView(BaseModel):
+    """
+    How long this deployment keeps what a person deletes, so a client
+    says it and never writes the number itself. A deleted org's rows are
+    kept `org_days`, then purged; the database's backups hold what was
+    deleted or purged `backup_days` more. `backup_days` is null where the
+    deployment keeps no backups.
+    """
+
+    backup_days: Annotated[int | None, Field(title='Backup Days')]
+    org_days: Annotated[int, Field(title='Org Days')]
 
 
 class InvitationToken(RootModel[str]):

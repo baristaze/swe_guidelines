@@ -37,6 +37,9 @@ export const keys = {
     all: ["my_membership"] as const,
     list: (limit: number) => ["my_membership", "list", limit] as const,
   },
+  // How long a deletion keeps what it deletes: the deployment's, which no
+  // push names and no session changes.
+  retention: ["retention"] as const,
   users: {
     all: ["user"] as const,
     list: (limit: number) => ["user", "list", limit] as const,

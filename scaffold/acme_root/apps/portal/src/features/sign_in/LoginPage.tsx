@@ -1,6 +1,5 @@
 import { Button, Card, ErrorText, Muted, Page } from "../../design/kit";
 import { tokens } from "../../design/tokens";
-import { GONE_LINE } from "../settings/deleteAccountModel";
 import { useLoginVm } from "./useLoginVm";
 
 /** `signedOut` is the page `/signed-out` shows: the identity provider's
@@ -20,9 +19,9 @@ export function LoginPage({ signedOut = false }: { signedOut?: boolean }) {
             </>
           ) : vm.wait ? (
             <>
-              {vm.accountDeleted ? (
+              {vm.accountDeleted !== null ? (
                 <div data-account-deleted>
-                  <strong>Your account is deleted.</strong> <Muted>{GONE_LINE}</Muted>
+                  <strong>Your account is deleted.</strong> <Muted>{vm.accountDeleted}</Muted>
                 </div>
               ) : vm.signedOut ? (
                 <Muted>You are signed out.</Muted>

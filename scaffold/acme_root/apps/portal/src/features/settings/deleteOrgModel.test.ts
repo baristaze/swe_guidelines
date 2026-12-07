@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { tenancy } from "@acme/client";
-import { confirmsName, mayDeleteOrg, ORG_GONE_LINE } from "./deleteOrgModel";
+import { confirmsName, mayDeleteOrg, orgGoneLine } from "./deleteOrgModel";
 
 const owner: tenancy.MeView = {
   user: { id: "u1", email: "ann@example.test", display_name: "Ann", created_at: "2026-09-01T00:00:00Z" },
@@ -27,7 +27,11 @@ describe("delete org model", () => {
     expect(confirmsName("Ajax", undefined)).toBe(false);
   });
 
-  it("says how long the data is kept", () => {
-    expect(ORG_GONE_LINE).toBe("Its data is kept for 30 days, then purged, and gone from backups 7 days after that.");
+  it("says how long the data is kept, in the server's numbers", () => {
+    expect(orgGoneLine({ org_days: 30, backup_days: 7 })).toBe(
+      "Its data is kept for 30 days, then purged, and gone from backups 7 days after that.",
+    );
+    expect(orgGoneLine({ org_days: 45, backup_days: null })).toBe("Its data is kept for 45 days, then purged.");
+    expect(orgGoneLine(undefined)).toBe("");
   });
 });

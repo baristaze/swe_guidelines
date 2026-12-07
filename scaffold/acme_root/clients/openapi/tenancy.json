@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "AccountDeletedView": {
-        "description": "The account is gone: `deleted_at` is when. The database's backups\nstill hold it until they expire, seven days on. `provider_logout_url` is\nwhere the browser goes next, as on a sign-out; null when the sign-in\nleft no session there.",
+        "description": "The account is gone: `deleted_at` is when. The database's backups\nstill hold it until they expire, the retention's `backup_days` on.\n`provider_logout_url` is where the browser goes next, as on a sign-out;\nnull when the sign-in left no session there.",
         "properties": {
           "deleted_at": {
             "format": "date-time",
@@ -1081,6 +1081,32 @@
           "created_at"
         ],
         "title": "OrgView",
+        "type": "object"
+      },
+      "RetentionView": {
+        "description": "How long this deployment keeps what a person deletes, so a client\nsays it and never writes the number itself. A deleted org's rows are\nkept `org_days`, then purged; the database's backups hold what was\ndeleted or purged `backup_days` more. `backup_days` is null where the\ndeployment keeps no backups.",
+        "properties": {
+          "backup_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Days"
+          },
+          "org_days": {
+            "title": "Org Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_days",
+          "backup_days"
+        ],
+        "title": "RetentionView",
         "type": "object"
       },
       "SignInCallbackRequest": {
@@ -5265,6 +5291,87 @@
           }
         },
         "summary": "Sso Link",
+        "tags": [
+          "tenancy"
+        ]
+      }
+    },
+    "/v1/retention": {
+      "get": {
+        "operationId": "retention",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-app",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "common.json#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retention",
         "tags": [
           "tenancy"
         ]

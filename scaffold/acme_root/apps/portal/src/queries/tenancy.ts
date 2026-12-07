@@ -19,6 +19,16 @@ export function useMe() {
 }
 
 /** The person behind the session, across every org: the time zone lives here. */
+/** How long a deletion keeps what it deletes: the deployment's, the same
+ * for every session, so it is read once. */
+export function useRetention() {
+  return useQuery({
+    queryKey: keys.retention,
+    queryFn: ({ signal }) => api.get<tenancy.RetentionView>("/v1/retention", { signal }),
+    staleTime: Infinity,
+  });
+}
+
 export function useIdentity() {
   return useQuery({
     queryKey: keys.identity,
