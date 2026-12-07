@@ -81,4 +81,3 @@ index, with sequential scans allowed.
 
 A new purge across tenants takes `PLAN_WITH_VALUES` as its first
 statement, or names its predicate as a literal on a partial index.
-
