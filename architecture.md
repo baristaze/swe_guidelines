@@ -1677,8 +1677,13 @@ finds an operator by the first two alone, and creates nothing
 so an operator resets nothing.
 
 Every stack signs in through the provider, a local one through the
-provider's development environment, and no route signs a person in by
-an address alone. A machine on a local stack with no browser or mailbox, such as
+provider's development environment, and no route of the system signs a
+person in by an address alone. The provider's twin is its one
+stand-in. On a `local` or `test` stack that runs it as the provider, the
+twin's own page answers a sign-in the system started: it takes an address and
+issues the provider's code, which the sign-in exchanges as it does the
+provider's ([Twins for External Services](#twins-for-external-services)). A
+machine on a local stack with no browser or mailbox, such as
 the traffic generator, takes a sign-in token from a local mint: a
 command on the local database, refused outside `local` and `test`.
 Nothing stored can be presented as a credential: a key, an auth
@@ -2590,8 +2595,10 @@ own synthetic deliveries, and runs in-process or on disk
 ([`twin.py`](scaffold/acme_root/integrations/src/acme/integrations/identity/twin.py)).
 Tests, the local stack, and CI run the twin, and the real client is
 proven against recorded fixtures. On the local stack, a person signs
-in through the identity provider itself. A twin refuses to run outside
-a local environment.
+in through the identity provider itself. A local stack that runs the
+identity twin as its provider signs a browser in through the twin's own
+page, which no other stack serves. A twin refuses to run outside a
+local environment.
 
 ### What a Process Refuses
 

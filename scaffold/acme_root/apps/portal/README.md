@@ -33,4 +33,8 @@ make openapi                      # regenerates the client's types
 A person signs in only through the identity provider, at `/login`. On
 the local stack the portal signs in through WorkOS's Staging
 application. Without its key the API answers `503`, the page says
-sign-in is not available, and nobody signs in.
+sign-in is not available, and nobody signs in. With
+`ACME_IDENTITY_PROVIDER=twin` in `.env`, for the API on the host and
+the one `make up` runs alike, `/login` leads to the twin's own page,
+which asks for an address and comes back through `/auth/callback`
+signed in ([ADR 0110](../../docs/adr/0110-where-the-twin-is-the-provider-a-browser-signs-in-through-its-own-page.md)).

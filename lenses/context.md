@@ -758,15 +758,19 @@ Domain Owns.
 **Look for.** Where the provider's code is exchanged and what it
 produces; the order the identity is found in, and where an unverified
 address is refused; every route and page that issues a sign-in, and
-the local mint and where it refuses; whether the exchange into a
-tenant auth session, the memberships, and the auth sessions are the
-ones every person has; the provider's interface, real client, and twin
-in the `integrations/` distribution, and the container that wires one
-of them at boot.
+the local mint and where it refuses; the provider twin's own pages,
+the provider's stand-in on a `local` or `test` stack that runs the
+twin, where they are mounted, and which sign-in their code answers;
+whether the exchange into a tenant auth session, the memberships, and
+the auth sessions are the ones every person has; the provider's
+interface, real client, and twin in the `integrations/` distribution,
+and the container that wires one of them at boot.
 
 **Violation.** A password stored or accepted, a sign-up form beside
 the provider's, or a route that signs a person in by an address alone,
-on any stack; a local mint with a route or a page, or one that runs
+on any stack; a twin's page served with another provider or outside
+`local` and `test`, or one whose code answers a sign-in the system did
+not start; a local mint with a route or a page, or one that runs
 outside `local` and `test`; a provider's token accepted on tenant
 routes in place of an auth session; an unverified address admitted, or
 an identity keyed on an email the provider may reassign; a second auth

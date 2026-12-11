@@ -62,9 +62,12 @@ so the seed refuses a base on a domain that takes no mail (`.test`,
 
 ## Consequences
 
-The local stack shows the real sign-in, defects and all. A developer
-with no WorkOS key reaches every page but the signed-in ones; a test
-reaches them through the twin, and a machine through the mint.
+The local stack shows the real sign-in, defects and all. On WorkOS, a
+developer with no key reaches every page but the signed-in ones; a test
+reaches them through the twin, and a machine through the mint. A stack
+that runs the twin as its provider signs a browser in through the
+twin's own page
+([ADR 0110](0110-where-the-twin-is-the-provider-a-browser-signs-in-through-its-own-page.md)).
 
 The mint is a credential by address. It is safe because it runs only on
 a local or test database and is no part of a process that serves. Its

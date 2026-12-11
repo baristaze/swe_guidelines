@@ -28,7 +28,7 @@ knob names its port as a number, so it changes with the port
 
 | Service | Knob, default | Inside the network | Sign-in |
 |---------|---------------|--------------------|---------|
-| portal | `ACME_PORTAL_PORT`, 55173 | `portal:8080` | `/login` through WorkOS once `ACME_WORKOS_API_KEY` is set, as a seeded person after `make seed` |
+| portal | `ACME_PORTAL_PORT`, 55173 | `portal:8080` | `/login` through WorkOS once `ACME_WORKOS_API_KEY` is set, as a seeded person after `make seed`; with `ACME_IDENTITY_PROVIDER=twin` in `.env`, through the twin's own page, as the address typed there |
 | api (`/docs`, `/metrics`, `/healthz`) | `ACME_PORT`, 8000 | `api:8000` | |
 | postgres-core | `ACME_POSTGRES_CORE_PORT`, 55432 | `postgres-core:5432` | database `acme`; the logins are below |
 | postgres-activity | `ACME_POSTGRES_ACTIVITY_PORT`, 55433 | `postgres-activity:5432` | as above |

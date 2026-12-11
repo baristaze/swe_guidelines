@@ -13,7 +13,7 @@ from acme.infra.cache import CacheScope
 from acme.infra.impl.local import InfraLocalImpl
 from acme.integrations.identity import InvitationState as ProvidedState
 from acme.integrations.identity.absent import IdentityProviderAbsentImpl
-from acme.integrations.identity.twin import TWIN_ISSUER, IdentityProviderTwinImpl
+from acme.integrations.identity.twin import TWIN_ISSUER, TWIN_LOGOUT, IdentityProviderTwinImpl
 from acme.om.base import new_id, utcnow
 from acme.om.change_events.storage.impl.memory import ChangeEventStorageMemoryImpl
 from acme.om.context import (
@@ -777,7 +777,7 @@ async def test_a_sign_out_answers_the_providers_logout_for_the_session_the_sign_
     signed_out = await manager.sign_in.logout(ictx, SIGNED_OUT)
     assert signed_out.auth_session.revoked_at is not None
     url = signed_out.provider_logout_url
-    assert url is not None and url.startswith("https://identity.twin.invalid/logout?")
+    assert url is not None and url.startswith(f"{TWIN_LOGOUT}?")
     assert "session_id=twin_session_" in url
     assert "return_to=http%3A%2F%2Flocalhost%3A55173%2Fsigned-out" in url
     with pytest.raises(CredentialExpired):

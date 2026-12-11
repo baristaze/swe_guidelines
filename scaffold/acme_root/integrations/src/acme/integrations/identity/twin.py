@@ -7,7 +7,15 @@ A test or a local process drives the person's side through the twin's own
 methods: `issue_code` stands for a person finishing the hosted sign-in and
 coming back with a code, `confirm_device` for a person confirming a device
 sign-in, `accept_invitation` for a person following an invitation's link,
-and `verify_domain` for an organization's admin proving a domain. Every id
+and `verify_domain` for an organization's admin proving a domain.
+
+A browser drives it through the twin's own pages, which the API serves at
+its own origin where the twin is the provider on a local or test stack
+(ADR 0110). The sign-in page answers a sign-in the API started, and only
+that one: `finish_sign_in` issues a code bound to the sign-in's challenge
+and sends it back with its state. The sign-out page ends the twin's
+session the API's sign-out named, and sends the browser back to where
+that sign-out said (`sign_out`). Every id
 it mints says it is the twin's (`twin_`), so a row that holds one names its
 provenance, and carries a mark of the instance that minted it: two twins
 over one database, two test runs or a process started again, never hand
@@ -26,7 +34,9 @@ import hashlib
 import itertools
 import json
 import secrets
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode
@@ -55,10 +65,15 @@ from acme.integrations.identity.deliveries import sign, verified
 
 TWIN_ISSUER = "twin://identity"
 TWIN_OPERATORS_ISSUER = "twin://identity/operators"
-TWIN_AUTHORIZE = "https://identity.twin.invalid/authorize"
+TWIN_AUTHORIZE = "/v1/identity-twin/authorize"
+"""The twin's sign-in page: a path on the API's own origin, which the
+browser resolves against the page that sends it there, as it does every
+call the portal makes. Outside `/v1/auth`, where every route takes the
+provider's code (ADR 0104)."""
+TWIN_LOGOUT = "/v1/identity-twin/logout"
+"""The twin's sign-out page, beside its sign-in page."""
 TWIN_PORTAL = "https://identity.twin.invalid/portal"
 TWIN_DEVICE = "https://identity.twin.invalid/device"
-TWIN_LOGOUT = "https://identity.twin.invalid/logout"
 TWIN_WEBHOOK_SECRET = "twin-webhook-secret"
 """The secret the twin signs its deliveries with; never a real endpoint's."""
 TWIN_OPERATORS_WEBHOOK_SECRET = "twin-operators-webhook-secret"
@@ -73,7 +88,41 @@ def s256(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
-class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProviderInterface):
+@dataclass(frozen=True)
+class StartedSignIn:
+    """A sign-in the API started at the twin: where its code goes back to,
+    and the challenge the code is bound to."""
+
+    redirect_uri: str
+    code_challenge: str
+    sign_up: bool
+
+
+def with_query(url: str, query: Mapping[str, str]) -> str:
+    return f"{url}{'&' if '?' in url else '?'}{urlencode(query)}"
+
+
+class IdentityTwinBrowserInterface(ABC):
+    """What a browser does at the twin, through the twin's own pages: finds
+    the sign-in the API started, answers it with an address, and ends a
+    session a sign-out named. The twin alone has this side; a real
+    provider's pages are its own."""
+
+    @abstractmethod
+    def started_sign_in(
+        self, state: str, *, redirect_uri: str, code_challenge: str
+    ) -> StartedSignIn | None: ...
+
+    @abstractmethod
+    def finish_sign_in(self, state: str, email: str) -> str: ...
+
+    @abstractmethod
+    def sign_out(self, session_id: str) -> str | None: ...
+
+
+class IdentityProviderTwinImpl(
+    IdentityProviderInterface, OperatorIdentityProviderInterface, IdentityTwinBrowserInterface
+):
     def __init__(
         self, clock: type[datetime] = datetime, *, project: TwinProject = "customers"
     ) -> None:
@@ -92,6 +141,14 @@ class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProvid
         """Every invitation email the twin would have sent, resends included."""
         self._codes: dict[str, ProvidedSignIn] = {}
         self._challenges: dict[str, str] = {}
+        self._started: dict[str, StartedSignIn] = {}
+        """Each sign-in the API started and the page has not answered, by its
+        state."""
+        self._sign_outs: dict[str, str | None] = {}
+        """Each session a sign-out named and the browser has not ended yet,
+        with where the browser goes back to."""
+        self.sessions: set[str] = set()
+        """The twin's sessions that no sign-out has ended."""
         self._devices: dict[str, ProvidedSignIn | Literal["pending", "denied", "expired"]] = {}
         self.deleted: list[str] = []
         """Every user the twin deleted, in order."""
@@ -112,6 +169,11 @@ class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProvid
             digest = hashlib.sha256(email.lower().encode()).hexdigest()[:20]
             return f"twin_operator_{digest}"
         return self._id("user")
+
+    def _session(self) -> str:
+        session_id = self._id("session")
+        self.sessions.add(session_id)
+        return session_id
 
     # The person's side, driven by a test or a local process.
 
@@ -159,11 +221,44 @@ class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProvid
             user=person,
             organization_id=organization_id,
             via_sso=via_sso,
-            session_id=self._id("session"),
+            session_id=self._session(),
         )
         if code_challenge is not None:
             self._challenges[code] = code_challenge
         return code
+
+    def started_sign_in(
+        self, state: str, *, redirect_uri: str, code_challenge: str
+    ) -> StartedSignIn | None:
+        """The sign-in the API started with this state, when the page's
+        address names the redirect and the challenge it was started with;
+        else None, and the page answers nothing for it."""
+        started = self._started.get(state)
+        if started is None or (started.redirect_uri, started.code_challenge) != (
+            redirect_uri,
+            code_challenge,
+        ):
+            return None
+        return started
+
+    def finish_sign_in(self, state: str, email: str) -> str:
+        """A person gave an address on the twin's sign-in page: where the
+        browser goes back to, with a code bound to the sign-in's challenge
+        and with its state. The sign-in is spent, so it answers once."""
+        started = self._started.pop(state, None)
+        if started is None:
+            raise ProviderRefused("no sign-in waits under that state")
+        code = self.issue_code(email, code_challenge=started.code_challenge)
+        return with_query(started.redirect_uri, {"code": code, "state": state})
+
+    def sign_out(self, session_id: str) -> str | None:
+        """The browser reached the twin's sign-out page: the session ends,
+        and the answer is where the API's sign-out said the browser goes
+        back to, or None when it named nowhere."""
+        if session_id not in self._sign_outs:
+            raise ProviderRefused("no sign-out names that session")
+        self.sessions.discard(session_id)
+        return self._sign_outs.pop(session_id)
 
     def confirm_device(self, user_code: str, email: str, *, deny: bool = False) -> str | None:
         """A person confirmed (or declined) the device sign-in shown as
@@ -174,7 +269,7 @@ class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProvid
                 if deny:
                     self._devices[device_code] = "denied"
                     return None
-                session_id = self._id("session")
+                session_id = self._session()
                 self._devices[device_code] = ProvidedSignIn(
                     user=self.user(email), session_id=session_id
                 )
@@ -199,7 +294,7 @@ class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProvid
         )
         code = self._id("code")
         self._codes[code] = ProvidedSignIn(
-            user=person, organization_id=invitation.organization_id, session_id=self._id("session")
+            user=person, organization_id=invitation.organization_id, session_id=self._session()
         )
         return code
 
@@ -238,12 +333,22 @@ class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProvid
             query["invitation_token"] = invitation_token
         if screen_hint is not None:
             query["screen_hint"] = screen_hint
+        # The redirect is one the API already checked against this
+        # environment's callbacks, so the page sends a code nowhere else.
+        self._started[state] = StartedSignIn(
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            sign_up=screen_hint == "sign-up",
+        )
         return f"{TWIN_AUTHORIZE}?{urlencode(query)}"
 
     def logout_url(self, *, session_id: str, return_to: str | None) -> str:
         query = {"session_id": session_id}
         if return_to is not None:
             query["return_to"] = return_to
+        # The return is one the API already checked, and the page sends the
+        # browser there whatever its address says.
+        self._sign_outs[session_id] = return_to
         return f"{TWIN_LOGOUT}?{urlencode(query)}"
 
     async def authenticate_code(

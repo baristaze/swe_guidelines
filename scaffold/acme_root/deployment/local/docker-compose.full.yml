@@ -54,8 +54,10 @@ services:
       # the webhook secret are that application's own, from the shell or
       # .env, never written here. Without the key, WorkOS answers 503 and
       # nobody signs in; with a key of another application, the API refuses
-      # to start.
-      ACME_IDENTITY_PROVIDER: workos
+      # to start. ACME_IDENTITY_PROVIDER=twin in .env runs the twin instead,
+      # whose own page signs a browser in by the address typed there
+      # (ADR 0110).
+      ACME_IDENTITY_PROVIDER: ${ACME_IDENTITY_PROVIDER:-workos}
       ACME_WORKOS_CLIENT_ID: ${ACME_WORKOS_CLIENT_ID:-client_STAGING_PLACEHOLDER}
       ACME_WORKOS_API_KEY: ${ACME_WORKOS_API_KEY:-}
       ACME_WORKOS_WEBHOOK_SECRET: ${ACME_WORKOS_WEBHOOK_SECRET:-}
@@ -92,8 +94,8 @@ services:
       ACME_METRICS_HOST: 0.0.0.0
       # The same Acme App as the API's: the worker deletes a deleted
       # account's person there. Without the key, that step waits, and the
-      # account's personal org waits with it.
-      ACME_IDENTITY_PROVIDER: workos
+      # account's personal org waits with it. The provider is the API's.
+      ACME_IDENTITY_PROVIDER: ${ACME_IDENTITY_PROVIDER:-workos}
       ACME_WORKOS_CLIENT_ID: ${ACME_WORKOS_CLIENT_ID:-client_STAGING_PLACEHOLDER}
       ACME_WORKOS_API_KEY: ${ACME_WORKOS_API_KEY:-}
       # The operators' project's issuer, which an event of it must name.

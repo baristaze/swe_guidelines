@@ -38,7 +38,7 @@ says how a sign-in becomes a person.
 | Implementation | What it is |
 |----------------|------------|
 | `identity/workos.py` | WorkOS AuthKit through the pinned `workos` SDK. At start it proves the key is the application's, and refuses to boot on any other ([ADR 0033](../docs/adr/0033-the-workos-key-is-the-applications.md)). |
-| `identity/twin.py` | The provider in memory, for tests and CI. It signs its own deliveries with the provider's scheme. Every id it mints starts with `twin_`. |
+| `identity/twin.py` | The provider in memory, for tests and CI. It signs its own deliveries with the provider's scheme. Every id it mints starts with `twin_`. On a local or test stack that runs it, the API serves its own sign-in and sign-out pages, where a browser signs in by an address ([ADR 0110](../docs/adr/0110-where-the-twin-is-the-provider-a-browser-signs-in-through-its-own-page.md)). |
 | `identity/absent.py` | The provider of a process with none configured, a local stack with no key among them: every call is `ProviderUnavailable`, which the API answers as `503`, and nobody signs in. |
 
 ## The webhook check

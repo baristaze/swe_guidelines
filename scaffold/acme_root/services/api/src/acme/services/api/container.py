@@ -15,6 +15,7 @@ from acme.infra.observability import (
 )
 from acme.infra.root import InfraInterface
 from acme.infra.trust import install_trust_store
+from acme.integrations.identity.twin import IdentityTwinBrowserInterface
 from acme.integrations.impl.configured import IntegrationsConfiguredImpl, absent_integrations
 from acme.integrations.root import IntegrationsInterface
 from acme.om.root import Managers, TenancyOperatorOptions, TenancyOptions, build_managers
@@ -23,8 +24,10 @@ from acme.om.storage.impl.postgres import StoragePostgresImpl
 from acme.om.storage.root import StorageInterface
 from acme.services.api.gateway.ratelimit import RateLimit, RateLimitOptions, RefusedAddresses
 from acme.services.api.services import ServicesInterface
+from acme.services.api.services.identity_twin import IdentityTwinPagesInterface
+from acme.services.api.services.impl.identity_twin import IdentityTwinPagesImpl
 from acme.services.api.services.impl.root import build_services
-from acme.services.api.settings import ApiSettings
+from acme.services.api.settings import LOCAL_ENVIRONMENTS, ApiSettings
 from acme.services.api.types.tenancy import RetentionView
 
 log = logging.getLogger(__name__)
@@ -125,6 +128,21 @@ def memory_storage() -> StorageInterface:
     return StorageMemoryImpl()
 
 
+def identity_twin_pages(
+    settings: ApiSettings, integrations: IntegrationsInterface
+) -> IdentityTwinPagesInterface | None:
+    """The twin's pages, when the customers' identity provider is the twin
+    and the environment is a local or test one (ADR 0110); else None. The
+    integrations root refuses the twin in every other environment before
+    this is asked."""
+    provider = integrations.get_identity_provider()
+    if isinstance(provider, IdentityTwinBrowserInterface) and (
+        settings.environment in LOCAL_ENVIRONMENTS
+    ):
+        return IdentityTwinPagesImpl(provider)
+    return None
+
+
 class AppContainer:
     def __init__(
         self,
@@ -135,6 +153,7 @@ class AppContainer:
         managers: Managers,
         services: ServicesInterface,
         rate_limits: RateLimitOptions,
+        twin_pages: IdentityTwinPagesInterface | None,
     ) -> None:
         self.settings = settings
         self.storage = storage
@@ -143,6 +162,9 @@ class AppContainer:
         self.managers = managers
         self.services = services
         self.rate_limits = rate_limits
+        # The identity twin's own pages, where it is the provider on a local
+        # or test stack; None everywhere else, and no page is mounted.
+        self.twin_pages = twin_pages
         # What the shared count said of each address that spent its budget of
         # failed authentications, until that window ends (ADR 0059).
         self.refused_addresses = RefusedAddresses()
@@ -207,6 +229,7 @@ class AppContainer:
             managers,
             services,
             rate_limit_options(settings),
+            identity_twin_pages(settings, integrations),
         )
 
     async def start(self) -> None:

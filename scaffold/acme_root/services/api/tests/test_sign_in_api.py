@@ -60,7 +60,8 @@ async def test_the_start_answers_where_the_browser_goes(client: httpx.AsyncClien
     )
     assert started.status_code == 200, started.text
     url = urlparse(started.json()["authorization_url"])
-    assert f"{url.scheme}://{url.netloc}{url.path}" == TWIN_AUTHORIZE
+    # The twin's own page, on the API's own origin.
+    assert (url.scheme, url.netloc, url.path) == ("", "", TWIN_AUTHORIZE)
     query = parse_qs(url.query)
     assert query["redirect_uri"] == [CALLBACK] and query["state"] == [STATE]
     assert query["invitation_token"] == ["inv"] and query["screen_hint"] == ["sign-up"]
@@ -293,7 +294,7 @@ async def test_a_sign_out_answers_where_the_browser_ends_the_providers_session(
     body = out.json()
     assert body["revoked_at"] is not None and body["credential_kind"] == "auth_session_token"
     url = urlparse(body["provider_logout_url"])
-    assert f"{url.scheme}://{url.netloc}{url.path}" == TWIN_LOGOUT
+    assert (url.scheme, url.netloc, url.path) == ("", "", TWIN_LOGOUT)
     query = parse_qs(url.query)
     assert query["return_to"] == [SIGNED_OUT]
     assert query["session_id"][0].startswith("twin_session_")

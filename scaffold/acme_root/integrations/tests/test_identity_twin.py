@@ -1,6 +1,8 @@
 """The identity provider's twin speaks the interface's shapes and plays the
 person's side a test drives."""
 
+from urllib.parse import parse_qs, urlparse
+
 import pytest
 
 from acme.integrations.exceptions import (
@@ -12,7 +14,13 @@ from acme.integrations.exceptions import (
     ProviderRefused,
 )
 from acme.integrations.identity import InvitationState
-from acme.integrations.identity.twin import TWIN_ISSUER, IdentityProviderTwinImpl, s256
+from acme.integrations.identity.twin import (
+    TWIN_AUTHORIZE,
+    TWIN_ISSUER,
+    TWIN_LOGOUT,
+    IdentityProviderTwinImpl,
+    s256,
+)
 
 
 async def test_a_code_is_exchanged_once_for_the_person_it_names() -> None:
@@ -33,7 +41,7 @@ async def test_a_code_and_a_device_name_their_session() -> None:
     second = await twin.authenticate_code(twin.issue_code("dee@example.test"), code_verifier=None)
     assert first.session_id and second.session_id and first.session_id != second.session_id
     url = twin.logout_url(session_id=first.session_id, return_to="http://localhost/signed-out")
-    assert f"session_id={first.session_id}" in url and "return_to=" in url and ".invalid/" in url
+    assert url.startswith(f"{TWIN_LOGOUT}?session_id={first.session_id}") and "return_to=" in url
     started = await twin.start_device()
     session_id = twin.confirm_device(started.user_code, "dee@example.test")
     device = await twin.authenticate_device(started.device_code)
@@ -91,7 +99,53 @@ def test_the_authorization_url_carries_what_it_was_handed() -> None:
         code_challenge="ch",
         screen_hint="sign-up",
     )
-    assert "state=abc" in url and "screen_hint=sign-up" in url and ".invalid/" in url
+    assert url.startswith(f"{TWIN_AUTHORIZE}?") and "state=abc" in url
+    assert "screen_hint=sign-up" in url
+
+
+async def test_the_page_answers_the_sign_in_that_was_started_once() -> None:
+    """A code from the twin's page is bound to the challenge of the sign-in
+    the API started, and goes back with its state to its redirect alone."""
+    twin = IdentityProviderTwinImpl()
+    callback = "http://localhost:55173/auth/callback"
+    twin.authorization_url(redirect_uri=callback, state="mine", code_challenge=s256("right"))
+    twin.authorization_url(redirect_uri=callback, state="other", code_challenge=s256("other"))
+    assert twin.started_sign_in("mine", redirect_uri=callback, code_challenge=s256("right"))
+    for state, redirect, challenge in (
+        ("never-started", callback, s256("right")),
+        ("mine", "https://elsewhere.example/auth/callback", s256("right")),
+        ("mine", callback, s256("forged")),
+    ):
+        assert twin.started_sign_in(state, redirect_uri=redirect, code_challenge=challenge) is None
+    back = urlparse(twin.finish_sign_in("mine", "person@example.test"))
+    assert f"{back.scheme}://{back.netloc}{back.path}" == callback
+    query = parse_qs(back.query)
+    assert query["state"] == ["mine"]
+    with pytest.raises(ProviderRefused):
+        twin.finish_sign_in("mine", "someone@example.test")
+    with pytest.raises(ProviderRefused):
+        await twin.authenticate_code(query["code"][0], code_verifier="other")
+    elsewhere = urlparse(twin.finish_sign_in("other", "person@example.test"))
+    code = parse_qs(elsewhere.query)["code"][0]
+    signed_in = await twin.authenticate_code(code, code_verifier="other")
+    assert signed_in.user.email == "person@example.test"
+    assert signed_in.session_id in twin.sessions
+
+
+async def test_a_sign_out_ends_the_session_it_names_once() -> None:
+    twin = IdentityProviderTwinImpl()
+    signed_in = await twin.authenticate_code(
+        twin.issue_code("dee@example.test"), code_verifier=None
+    )
+    session_id = signed_in.session_id
+    assert session_id is not None and session_id in twin.sessions
+    with pytest.raises(ProviderRefused):
+        twin.sign_out(session_id)
+    twin.logout_url(session_id=session_id, return_to="http://localhost:55173/signed-out")
+    assert twin.sign_out(session_id) == "http://localhost:55173/signed-out"
+    assert session_id not in twin.sessions
+    with pytest.raises(ProviderRefused):
+        twin.sign_out(session_id)
 
 
 async def test_a_device_sign_in_is_pending_until_confirmed_then_spent() -> None:

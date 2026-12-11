@@ -232,3 +232,35 @@ def test_every_port_env_example_shows_is_the_compose_default() -> None:
     assert {name for name, _ in defaults} <= set(shown), "a compose knob .env.example does not show"
     drifted = sorted((name, value, shown[name]) for name, value in defaults if shown[name] != value)
     assert not drifted, f"(knob, compose default, .env.example): {drifted}"
+
+
+def _env_file(text: str) -> dict[str, str]:
+    return dict(re.findall(r"^([A-Z][A-Z0-9_]*)=(.*)$", text, re.M))
+
+
+def _interpolated(value: str, env: dict[str, str]) -> str:
+    """A compose value with each `${NAME}` and `${NAME:-default}` filled in
+    from the env files, as compose fills it."""
+    return re.sub(
+        r"\$\{([A-Z][A-Z0-9_]*)(?::-([^}]*))?\}",
+        lambda found: env.get(found[1]) or (found[2] or ""),
+        value,
+    )
+
+
+@pytest.mark.parametrize(
+    ("dotenv", "provider"), [("", "workos"), ("ACME_IDENTITY_PROVIDER=twin\n", "twin")]
+)
+def test_the_app_containers_take_the_provider_dotenv_names(dotenv: str, provider: str) -> None:
+    """`make up` passes `.env.example`, then `.env`, to compose. The API and
+    the worker take the identity provider from them, so `twin` in `.env` signs
+    the containers' stack in through the twin's page, and with nothing set
+    they run WorkOS."""
+    env = {**_env_file((ROOT / ".env.example").read_text()), **_env_file(dotenv)}
+    full = yaml.safe_load((ROOT / "deployment" / "local" / "docker-compose.full.yml").read_text())
+    providers = {
+        name: _interpolated(str(service["environment"]["ACME_IDENTITY_PROVIDER"]), env)
+        for name, service in full["services"].items()
+        if "ACME_IDENTITY_PROVIDER" in service.get("environment", {})
+    }
+    assert providers == {"api": provider, "maintenance": provider}
