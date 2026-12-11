@@ -56,7 +56,9 @@ On a local stack with `ACME_IDENTITY_PROVIDER=twin`, whoever reaches the
 twin's page signs in as the address they type. That is why the page
 exists nowhere a deployed environment reaches. The local stack's
 default provider is WorkOS, so once the key exists a developer sees the
-real sign-in.
+real sign-in. The provider is `.env`'s on either way a local stack runs:
+the API on the host, and the API and worker containers `make up` runs,
+whose environment is `local` and whose portal forwards `/v1` to the API.
 
 The twin lives in the API's process. Its sign-ins, codes, and sessions
 are held in memory, so a restart ends them, and a sign-in started

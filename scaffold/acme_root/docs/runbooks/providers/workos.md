@@ -193,14 +193,16 @@ environment, with `ACME_WORKOS_OPERATORS_CLIENT_ID` and, for `make seed`'s
 grant, `ACME_WORKOS_OPERATORS_API_KEY`. The seeded people are plus-addresses of your own `SEED_EMAIL`,
 so each code arrives in your mailbox (`make urls` lists them). Without a
 key the stack still runs and nobody signs in: a sign-in through WorkOS
-answers `503`. No route signs anyone in by address. The machines that
+answers `503`. With WorkOS, no route signs anyone in by address. The machines that
 drive the local stack take a login from the local mint, `acme-api
 mint-local-login`, which refuses any environment but `local` and `test`
 ([ADR 0104](../../adr/0104-the-local-stack-signs-in-through-the-provider-and-machines-through-a-local-mint.md)).
 The tests and CI run the twin (`ACME_IDENTITY_PROVIDER=twin`), which
 issues the codes, signs its own webhook deliveries, and needs no secret.
 A local stack that runs it too, before its key exists, signs a browser
-in through the twin's own page, by the address typed there
+in through the twin's own page, by the address typed there: set
+`ACME_IDENTITY_PROVIDER=twin` in `.env`, for the API on the host and
+the one `make up` runs alike
 ([ADR 0110](../../adr/0110-where-the-twin-is-the-provider-a-browser-signs-in-through-its-own-page.md)).
 A key is never committed.
 
