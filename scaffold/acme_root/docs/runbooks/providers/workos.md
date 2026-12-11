@@ -199,6 +199,9 @@ mint-local-login`, which refuses any environment but `local` and `test`
 ([ADR 0104](../../adr/0104-the-local-stack-signs-in-through-the-provider-and-machines-through-a-local-mint.md)).
 The tests and CI run the twin (`ACME_IDENTITY_PROVIDER=twin`), which
 issues the codes, signs its own webhook deliveries, and needs no secret.
+A local stack that runs it too, before its key exists, signs a browser
+in through the twin's own page, by the address typed there
+([ADR 0110](../../adr/0110-where-the-twin-is-the-provider-a-browser-signs-in-through-its-own-page.md)).
 A key is never committed.
 
 ## Rotation
