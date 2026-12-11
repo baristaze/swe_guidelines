@@ -63,11 +63,8 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
     app.include_router(webhooks.router)
     # The identity twin's own sign-in and sign-out pages, where the twin is
     # the provider on a local or test stack, and nowhere else (ADR 0110).
-    twin = identity_twin.serving_twin(
-        container.integrations.get_identity_provider(), settings.environment
-    )
-    if twin is not None:
-        app.include_router(identity_twin.pages(twin))
+    if container.twin_pages is not None:
+        app.include_router(identity_twin.pages(container.twin_pages))
 
     # Middleware, innermost first. CORS is outermost, so every answer a
     # browser gets carries the headers that let it read the body: the request

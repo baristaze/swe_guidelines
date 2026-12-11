@@ -34,6 +34,7 @@ import hashlib
 import itertools
 import json
 import secrets
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -101,7 +102,27 @@ def with_query(url: str, query: Mapping[str, str]) -> str:
     return f"{url}{'&' if '?' in url else '?'}{urlencode(query)}"
 
 
-class IdentityProviderTwinImpl(IdentityProviderInterface, OperatorIdentityProviderInterface):
+class IdentityTwinBrowserInterface(ABC):
+    """What a browser does at the twin, through the twin's own pages: finds
+    the sign-in the API started, answers it with an address, and ends a
+    session a sign-out named. The twin alone has this side; a real
+    provider's pages are its own."""
+
+    @abstractmethod
+    def started_sign_in(
+        self, state: str, *, redirect_uri: str, code_challenge: str
+    ) -> StartedSignIn | None: ...
+
+    @abstractmethod
+    def finish_sign_in(self, state: str, email: str) -> str: ...
+
+    @abstractmethod
+    def sign_out(self, session_id: str) -> str | None: ...
+
+
+class IdentityProviderTwinImpl(
+    IdentityProviderInterface, OperatorIdentityProviderInterface, IdentityTwinBrowserInterface
+):
     def __init__(
         self, clock: type[datetime] = datetime, *, project: TwinProject = "customers"
     ) -> None:

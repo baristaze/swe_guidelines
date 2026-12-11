@@ -69,6 +69,16 @@ async def start(browser: httpx.AsyncClient, state: str = STATE) -> tuple[str, st
     return body["authorization_url"], body["code_verifier"]
 
 
+def refused_as(answered: httpx.Response, status: int, code: str) -> bool:
+    """A refusal the gateway answered: its status and code, and no code or
+    page went back."""
+    return (
+        answered.status_code == status
+        and answered.json()["error"]["code"] == code
+        and "location" not in answered.headers
+    )
+
+
 async def answer(browser: httpx.AsyncClient, state: str, email: str) -> httpx.Response:
     """A person gives an address on the twin's sign-in page."""
     return await browser.post(TWIN_AUTHORIZE, data={"state": state, "email": email})
@@ -138,14 +148,14 @@ async def test_the_twins_code_is_good_for_its_own_sign_in_alone(
         {**query, "redirect_uri": ["https://elsewhere.example/auth/callback"]},
     ):
         page = await browser.get(TWIN_AUTHORIZE, params={k: v[0] for k, v in forged.items()})
-        assert page.status_code == 400 and 'name="email"' not in page.text
+        assert refused_as(page, 401, "sign_in_refused")
     nobody = await answer(browser, "a-state-no-sign-in-started", PERSON)
-    assert nobody.status_code == 400 and "location" not in nobody.headers
+    assert refused_as(nobody, 401, "sign_in_refused")
 
     answered = await answer(browser, "the-first-tab-state", PERSON)
     code = parse_qs(urlparse(answered.headers["location"]).query)["code"][0]
     again = await answer(browser, "the-first-tab-state", PERSON)
-    assert again.status_code == 400 and "location" not in again.headers
+    assert refused_as(again, 401, "sign_in_refused")
     # Another tab's verifier does not redeem it, and the code is spent.
     refused = await browser.post(
         "/v1/auth/callback", json={"code": code, "code_verifier": their_verifier}
@@ -153,7 +163,7 @@ async def test_the_twins_code_is_good_for_its_own_sign_in_alone(
     assert refused.status_code == 401 and refused.json()["error"]["code"] == "sign_in_refused"
 
     no_address = await answer(browser, "the-second-tab-state", "not an address")
-    assert no_address.status_code == 400 and 'name="email"' in no_address.text
+    assert refused_as(no_address, 422, "validation_failed")
     answered = await answer(browser, "the-second-tab-state", PERSON)
     code = parse_qs(urlparse(answered.headers["location"]).query)["code"][0]
     login = await browser.post(
@@ -170,7 +180,7 @@ async def test_a_sign_out_page_names_a_sign_out_that_was_asked_for(
         await twin.authenticate_code(twin.issue_code(PERSON), code_verifier=None)
     ).session_id
     unasked = await browser.get(TWIN_LOGOUT, params={"session_id": session_id or ""})
-    assert unasked.status_code == 400 and "location" not in unasked.headers
+    assert refused_as(unasked, 422, "validation_failed")
     assert session_id in twin.sessions
 
 
