@@ -19,7 +19,7 @@ from acme.services.api.gateway.edge import EdgeClientMiddleware
 from acme.services.api.gateway.errors import register_error_handlers
 from acme.services.api.gateway.observability import RequestIdMiddleware
 from acme.services.api.gateway.relay import RelayAfterAnswerMiddleware
-from acme.services.api.routers import all_routers, tags, webhooks
+from acme.services.api.routers import all_routers, identity_twin, tags, webhooks
 from acme.services.api.settings import ApiSettings
 
 API_PREFIX = "/v1"
@@ -61,6 +61,13 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
     # A provider's deliveries sit outside /v1: their shape is versioned by the
     # provider, on the endpoint it delivers to.
     app.include_router(webhooks.router)
+    # The identity twin's own sign-in and sign-out pages, where the twin is
+    # the provider on a local or test stack, and nowhere else (ADR 0110).
+    twin = identity_twin.serving_twin(
+        container.integrations.get_identity_provider(), settings.environment
+    )
+    if twin is not None:
+        app.include_router(identity_twin.pages(twin))
 
     # Middleware, innermost first. CORS is outermost, so every answer a
     # browser gets carries the headers that let it read the body: the request

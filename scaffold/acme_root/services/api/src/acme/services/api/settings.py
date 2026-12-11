@@ -19,9 +19,10 @@ from acme.om.root import TenancyOptions
 from acme.om.storage.settings import StorageSettings
 from acme.om.tenancy.rules import MAX_OPERATOR_TOKEN_TTL
 
-LOCAL_LOGIN_MINT_ENVIRONMENTS = frozenset({"local", "test"})
-"""Where the local mint may be on. Anywhere else it is refused at boot, the
-way a local backend is."""
+LOCAL_ENVIRONMENTS = frozenset({"local", "test"})
+"""The environments a stack runs in on one machine. The local mint is
+refused at boot anywhere else, the way a local backend is, and the identity
+twin's pages are mounted nowhere else."""
 
 
 class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
@@ -223,7 +224,7 @@ class ApiSettings(StorageSettings, InfraSettings, IntegrationsSettings):
         """The local mint is refused outside a local or test environment,
         and a deployed environment's sign-in and sign-out come back to its own
         https address and nowhere else. Each refusal names the setting."""
-        if self.local_login_mint and self.environment not in LOCAL_LOGIN_MINT_ENVIRONMENTS:
+        if self.local_login_mint and self.environment not in LOCAL_ENVIRONMENTS:
             raise ValueError(
                 "ACME_LOCAL_LOGIN_MINT=true is refused when "
                 + f"ACME_ENVIRONMENT={self.environment}"
