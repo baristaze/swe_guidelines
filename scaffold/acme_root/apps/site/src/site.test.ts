@@ -5,14 +5,17 @@ import { fillLinks, linksFor } from "./links";
 
 const page = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
+// environments.json ships with placeholders, and a deployment fills it with its
+// own names, so these tests expect what the file names, never a name of their own.
 test("each deployed build links to its own environment's app", () => {
-  expect(linksFor("staging", environments)).toEqual({
-    app: "https://app.staging.acme.example",
-    site: "https://staging.acme.example",
-    github: "https://github.com/acme-org/acme",
-  });
-  expect(linksFor("production", environments).app).toBe("https://app.acme.example");
-  expect(linksFor("production", environments).site).toBe("https://acme.example");
+  for (const name of ["staging", "production"] as const) {
+    const environment = environments.environments[name];
+    expect(linksFor(name, environments)).toEqual({
+      app: `https://${environment.app_domain_name}`,
+      site: `https://${environment.site_domain_name}`,
+      github: `https://github.com/${environments.github_repository}`,
+    });
+  }
 });
 
 test("a build for no known environment is refused", () => {
@@ -21,7 +24,8 @@ test("a build for no known environment is refused", () => {
 
 test("a placeholder no link fills fails the build", () => {
   const links = linksFor("staging", environments);
-  expect(fillLinks('<a href="%APP_URL%/login">', links)).toBe('<a href="https://app.staging.acme.example/login">');
+  const app = `https://${environments.environments.staging.app_domain_name}`;
+  expect(fillLinks('<a href="%APP_URL%/login">', links)).toBe(`<a href="${app}/login">`);
   expect(() => fillLinks('<a href="%DOCS_URL%">', links)).toThrow(/%DOCS_URL%/);
 });
 
