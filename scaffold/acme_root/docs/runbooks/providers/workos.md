@@ -68,7 +68,10 @@ revoked without the other.
    per org, and Password off. Nothing in Acme takes a password, so a
    Password method left on is a door nobody guards. Production needs
    OAuth credentials of its own at Google, Microsoft, Apple, and GitHub.
-7. **Add the webhook endpoint** (below). Until it exists and is
+7. **Set the Branding page's display name by hand**: Acme. AuthKit's
+   pages and its emails name the application by it, and with none set
+   they name the WorkOS team, such as "Personal".
+8. **Add the webhook endpoint** (below). Until it exists and is
    enabled, the bootstrap names it as a dashboard step and fails.
 
 Run the bootstrap again: it ends `nothing to change`.
@@ -123,13 +126,16 @@ device sign-in alone, so the application holds no redirect.
    life of an operator token, and inactivity timeout 1 hour. A device
    sign-in inside a live session there skips the second factor, so no
    session outlives a token.
-4. **Add its webhook endpoint** at
+4. **Set its Branding page's display name by hand**: Acme, as in the
+   customers' environment, so an operator's sign-in email names the
+   product.
+5. **Add its webhook endpoint** at
    `https://<api host>/webhooks/identity/operators`, subscribed to the
    session and user events. Its signing secret is
    `ACME_WORKOS_OPERATORS_WEBHOOK_SECRET`. A revoked session ends the
    operator token it answered, and a deleted user every token of the
    operator.
-5. **Run the bootstrap.** It proves the key, checks the endpoint, and
+6. **Run the bootstrap.** It proves the key, checks the endpoint, and
    prints the three settings and the two session bounds as checks:
 
    ```bash
