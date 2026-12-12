@@ -27,6 +27,47 @@ ENVIRONMENTS = json.loads((ROOT / "deployment" / "cloud" / "environments.json").
 STAGING = ENVIRONMENTS["environments"]["staging"]
 PRODUCTION = ENVIRONMENTS["environments"]["production"]
 
+# environments.json and each environment root's WorkOS client ids, as the
+# scaffold ships them: placeholders, which a deployment fills with its own
+# names. A test of what a run does on them builds them into a tree of its own
+# (`_shipped_tree`), since the repository's own files may already be filled.
+SHIPPED = {
+    **ENVIRONMENTS,
+    "domain": "acme.example",
+    "github_repository": "acme-org/acme",
+    "github_repository_id": "0",
+    "github_repository_owner_id": "0",
+    "error_tracker": {
+        "url": "https://errors.acme.example",
+        "org": "ORG_PLACEHOLDER",
+        "project": "PROJECT_PLACEHOLDER",
+    },
+    "environments": {
+        "staging": {
+            **STAGING,
+            "account_id": "111111111111",
+            "api_domain_name": "api.staging.acme.example",
+            "app_domain_name": "app.staging.acme.example",
+            "site_domain_name": "staging.acme.example",
+        },
+        "production": {
+            **PRODUCTION,
+            "account_id": "222222222222",
+            "api_domain_name": "api.acme.example",
+            "app_domain_name": "app.acme.example",
+            "site_domain_name": "acme.example",
+        },
+    },
+}
+SHIPPED_CLIENT_IDS = """variable "workos_client_id" {
+  default = "client_PLACEHOLDER"
+}
+
+variable "workos_operators_client_id" {
+  default = "client_OPERATORS_PLACEHOLDER"
+}
+"""
+
 
 def _run(
     script: Path, *args: str, home: Path, **overrides: str | None
@@ -174,9 +215,10 @@ def test_create_refuses_to_run_for_real_without_the_cloudflare_token(tmp_path: P
 def test_create_refuses_to_run_for_real_on_placeholders(environment: str, tmp_path: Path) -> None:
     """environments.json and each root's WorkOS client ids ship as
     placeholders, and a real run on them would act on accounts, names, and a
-    repository nobody owns. It refuses before any command, and names each;
-    the dry runs above print with them."""
-    result = _run(CREATE, environment, home=tmp_path, CLOUDFLARE_API_TOKEN="token")
+    repository nobody owns. It refuses before any command, and names each; a
+    dry run prints with them."""
+    script = _shipped_tree(tmp_path)
+    result = _run(script, environment, home=tmp_path, CLOUDFLARE_API_TOKEN="token")
     assert result.returncode == 2
     assert result.stdout == ""
     refusal = result.stderr
@@ -190,26 +232,27 @@ def test_create_refuses_to_run_for_real_on_placeholders(environment: str, tmp_pa
         "github_repository_owner_id",
     ):
         assert name in refusal
-    root = ENVIRONMENTS["environments"][environment]["environment_root"]
+    root = SHIPPED["environments"][environment]["environment_root"]
     assert (
         f"workos_client_id or workos_operators_client_id in deployment/terraform/{root}/variables.tf"
         in refusal
     )
 
 
-def _tree_with_tracker(tmp_path: Path, tracker: dict[str, str]) -> Path:
-    """The create script beside an environments.json whose error tracker is
-    `tracker`, everything else as shipped."""
+def _shipped_tree(tmp_path: Path, tracker: dict[str, str] | None = None) -> Path:
+    """The create script beside an environments.json and environment roots
+    that hold what the scaffold ships, with `tracker` as the error tracker
+    when one is given."""
     tree = tmp_path / "tree"
     (tree / "scripts").mkdir(parents=True)
     shutil.copy(CREATE, tree / "scripts")
     (tree / "deployment" / "cloud").mkdir(parents=True)
-    layout = {**ENVIRONMENTS, "error_tracker": tracker}
+    layout = SHIPPED if tracker is None else {**SHIPPED, "error_tracker": tracker}
     (tree / "deployment" / "cloud" / "environments.json").write_text(json.dumps(layout))
-    for env in (STAGING, PRODUCTION):
-        root = Path("deployment/terraform") / env["environment_root"]
-        (tree / root).mkdir(parents=True)
-        shutil.copy(ROOT / root / "variables.tf", tree / root)
+    for env in layout["environments"].values():
+        root = tree / "deployment" / "terraform" / env["environment_root"]
+        root.mkdir(parents=True)
+        (root / "variables.tf").write_text(SHIPPED_CLIENT_IDS)
     return tree / "scripts" / CREATE.name
 
 
@@ -219,13 +262,14 @@ def test_create_writes_the_trackers_url_org_and_project_from_the_environments(
     """The tracker's org is its own slug, which need not be the product's
     name: an env file that guessed it would name an org that does not
     exist, and every read of the errors would fail."""
-    shipped = ENVIRONMENTS["error_tracker"]
-    out = _run(CREATE, "staging", "--dry-run", home=tmp_path).stdout
+    shipped = SHIPPED["error_tracker"]
+    out = _run(_shipped_tree(tmp_path / "shipped"), "staging", "--dry-run", home=tmp_path).stdout
     assert f"ACME_ERROR_TRACKER_URL={shipped['url']}\n" in out
     assert f"ACME_ERROR_TRACKER_ORG={shipped['org']}  #" in out
     assert f"ACME_ERROR_TRACKER_PROJECT={shipped['project']}  #" in out
     tracker = {"url": "https://errors.acme.test", "org": "acme-xy", "project": "acme-api"}
-    result = _run(_tree_with_tracker(tmp_path, tracker), "staging", "--dry-run", home=tmp_path)
+    script = _shipped_tree(tmp_path / "named", tracker)
+    result = _run(script, "staging", "--dry-run", home=tmp_path)
     assert result.returncode == 0, result.stderr
     out = result.stdout
     assert "ACME_ERROR_TRACKER_URL=https://errors.acme.test\n" in out
@@ -240,17 +284,17 @@ def test_create_refuses_a_placeholder_tracker_and_runs_without_one(tmp_path: Pat
     like every other placeholder; an empty url is an environment with no
     tracker, which runs, and its env file's tracker lines stay empty."""
     real = {"CLOUDFLARE_API_TOKEN": "token"}
-    shipped = _run(CREATE, "staging", home=tmp_path, **real).stderr
+    shipped = _run(_shipped_tree(tmp_path / "shipped"), "staging", home=tmp_path, **real).stderr
     for name in ("error_tracker.url", "error_tracker.org", "error_tracker.project"):
         assert name in shipped
     half = {"url": "https://errors.acme.test", "org": "", "project": "acme"}
-    refusal = _run(_tree_with_tracker(tmp_path / "half", half), "staging", home=tmp_path, **real)
+    refusal = _run(_shipped_tree(tmp_path / "half", half), "staging", home=tmp_path, **real)
     assert refusal.returncode == 2 and refusal.stdout == ""
     assert "error_tracker.org" in refusal.stderr
     assert "error_tracker.url" not in refusal.stderr
     assert "error_tracker.project" not in refusal.stderr
     none = {"url": "", "org": "ORG_PLACEHOLDER", "project": "PROJECT_PLACEHOLDER"}
-    script = _tree_with_tracker(tmp_path / "none", none)
+    script = _shipped_tree(tmp_path / "none", none)
     refusal = _run(script, "staging", home=tmp_path, **real)
     assert "refused: placeholders left: " in refusal.stderr
     assert "error_tracker" not in refusal.stderr
