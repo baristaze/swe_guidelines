@@ -194,35 +194,42 @@ async def test_a_webhook_endpoint_not_enabled_fails_the_run(
 
 
 def test_the_committed_desired_state_names_both_applications() -> None:
+    """Each application's addresses are on the hosts deployment/cloud/
+    environments.json names for its environment. A deployment fills both
+    files with its own client ids and names, so the test reads what they
+    hold rather than the placeholders they ship with."""
     root = repository_root(Path(__file__).parent)
     assert root is not None
+    layout = json.loads((root / "deployment" / "cloud" / "environments.json").read_text())
     staging = load_desired(desired_file(root), "staging")
     production = load_desired(desired_file(root), "production")
     assert isinstance(staging, Desired) and isinstance(production, Desired)
-    assert staging.client_id == "client_STAGING_PLACEHOLDER"
-    assert production.client_id == "client_PRODUCTION_PLACEHOLDER"
-    assert "http://localhost:55173/auth/callback" in staging.redirect_uris
-    assert staging.default_redirect_uri == "https://app.staging.acme.example/auth/callback"
-    assert all(u.startswith("https://") for u in production.redirect_uris)
-    assert production.default_redirect_uri.startswith("https://")
-    assert "http://localhost:55173/signed-out" in staging.sign_out_uris
-    assert staging.default_sign_out_uri == "https://app.staging.acme.example/signed-out"
-    assert production.sign_out_uris == ("https://app.acme.example/signed-out",)
-    assert staging.api_key_variable != production.api_key_variable
-    assert staging.webhooks == ("https://api.staging.acme.example/webhooks/identity",)
-    assert production.webhooks == ("https://api.acme.example/webhooks/identity",)
     operators = [
         load_desired(desired_file(root), f"operators-{name}") for name in ("staging", "production")
     ]
     assert all(isinstance(o, DesiredOperators) for o in operators)
-    assert [o.webhooks for o in operators] == [
-        ("https://api.staging.acme.example/webhooks/identity/operators",),
-        ("https://api.acme.example/webhooks/identity/operators",),
-    ]
-    keys = {o.api_key_variable for o in operators} | {
-        staging.api_key_variable,
-        production.api_key_variable,
-    }
+    for name, desired, operator in zip(
+        ("staging", "production"), (staging, production), operators, strict=True
+    ):
+        hosts = layout["environments"][name]
+        app = f"https://{hosts['app_domain_name']}"
+        api = f"https://{hosts['api_domain_name']}"
+        assert f"{app}/auth/callback" in desired.redirect_uris
+        assert desired.default_redirect_uri == f"{app}/auth/callback"
+        assert desired.login_initiation_uri == f"{app}/login"
+        assert desired.app_homepage_url == app
+        assert f"{app}/signed-out" in desired.sign_out_uris
+        assert desired.default_sign_out_uri == f"{app}/signed-out"
+        assert desired.webhooks == (f"{api}/webhooks/identity",)
+        assert operator.webhooks == (f"{api}/webhooks/identity/operators",)
+    assert "http://localhost:55173/auth/callback" in staging.redirect_uris
+    assert "http://localhost:55173/signed-out" in staging.sign_out_uris
+    assert all(u.startswith("https://") for u in production.redirect_uris)
+    assert production.sign_out_uris == (production.default_sign_out_uri,)
+    applications = [staging, production, *operators]
+    assert all(a.client_id.startswith("client_") for a in applications)
+    assert len({a.client_id for a in applications}) == 4, "each application's own client id"
+    keys = {a.api_key_variable for a in applications}
     assert len(keys) == 4, "each application's key in a variable of its own"
 
 
