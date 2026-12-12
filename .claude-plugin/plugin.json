@@ -1,6 +1,6 @@
 {
   "name": "swe-guidelines",
-  "version": "0.67.0",
+  "version": "0.67.1",
   "description": "Software Design and Architecture Guidelines with lens-based review skills and scaffolding skills for Python services and TypeScript or Python clients",
   "author": {
     "name": "Baris Taze",
