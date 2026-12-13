@@ -359,12 +359,13 @@ def test_an_enum_default_of_a_request_field_is_its_member_in_the_python_client(
         capture_output=True,
     )
 
-    # Named file by file: ty filters a folder it is handed through the
-    # include list in ty.toml, which this one lies outside.
+    # Named file by file, since ty filters a folder it is handed through the
+    # include list in ty.toml, which this one lies outside; and from its
+    # parent, so `from . import leases` resolves.
     generated = sorted((tmp_path / "py").rglob("*.py"))
     assert generated
     typed = subprocess.run(
-        [sys.executable, "-m", "ty", "check", *generated],
+        [sys.executable, "-m", "ty", "check", "--extra-search-path", tmp_path, *generated],
         cwd=ROOT,
         capture_output=True,
         text=True,

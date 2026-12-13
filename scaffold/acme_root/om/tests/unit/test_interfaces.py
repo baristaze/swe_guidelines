@@ -77,13 +77,15 @@ def signature(method: Callable[..., object]) -> inspect.Signature:
 
 
 def list_reads(interface: type) -> list[str]:
-    """The methods annotated to return a list. Read as strings: in a class
-    that declares a method named `list`, the name no longer means the type."""
+    """The methods annotated to return a list. Read as strings, where
+    `builtins.list` is `list`: a class that declares a method named `list`
+    names the type through `builtins`."""
     return [
         name
         for name in public_methods(interface)
         if get_annotations(getattr(interface, name), format=Format.STRING)
         .get("return", "")
+        .removeprefix("builtins.")
         .startswith("list[")
     ]
 
