@@ -2840,8 +2840,8 @@ is the whole tree ([`scaffold/acme_root/`](scaffold/acme_root/)):
 Every Python distribution uses the `src/acme/...` layout, with tests in
 a sibling `tests/`, so they run against the installed package. Workspace
 tooling sits at the root: one uv and one pnpm workspace, `ruff.toml`,
-and `pyrightconfig.json`. The OM is one distribution, and its namespaces
-are folders. Workers and services share one project shape, and a service
+and `ty.toml`. The OM is one distribution, and its namespaces are
+folders. Workers and services share one project shape, and a service
 binary is its own operations CLI: `serve`, `migrate`, `bootstrap`,
 `openapi`. Dockerfiles live under `deployment/docker/`: two stages,
 locked dependencies, a non-root user, a healthcheck.

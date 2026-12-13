@@ -707,7 +707,7 @@ def test_a_step_that_fixes_and_runs_a_gate_again_states_its_bound(repo, skills, 
         "Fix the file and run the check (e.g. `pytest -q`) again.",
         "Fix it and run the suite, i.e. the integration tests, again.",
         "Fix it and run the suite, e.g. Playwright, again.",
-        "Fix it and run the type check, i.e. Pyright, again.",
+        "Fix it and run the type check, i.e. ty, again.",
         "Fix it and run the tests vs. Postgres again.",
     ],
 )
