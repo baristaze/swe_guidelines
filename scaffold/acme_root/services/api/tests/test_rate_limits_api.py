@@ -5,7 +5,7 @@ which its requests are refused before any credential is looked up. Both
 answer 429 with Retry-After in the one envelope, and both fail open when the
 cache cannot count."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -37,7 +37,7 @@ UPLOAD = {"name": "report.pdf", "content_type": "application/pdf", "size_bytes":
 
 
 @asynccontextmanager
-async def clients_of(container: AppContainer) -> AsyncIterator[dict[str, httpx.AsyncClient]]:
+async def clients_of(container: AppContainer) -> AsyncGenerator[dict[str, httpx.AsyncClient]]:
     """The app inside its lifespan, and one client per address."""
     app = create_app(container)
     async with app.router.lifespan_context(app):

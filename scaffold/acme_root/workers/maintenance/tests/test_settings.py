@@ -243,8 +243,8 @@ def test_the_worker_hands_each_retention_to_its_manager(tmp_path: Path) -> None:
     container = WorkerContainer.for_tests(
         StorageMemoryImpl(), InfraLocalImpl(tmp_path), settings=settings
     )
-    media = container.managers.media._options  # type: ignore[attr-defined]
-    tenancy = container.managers.tenancy._options  # type: ignore[attr-defined]
+    media = container.managers.media._options  # ty: ignore[missing-attribute]
+    tenancy = container.managers.tenancy._options  # ty: ignore[missing-attribute]
     assert (media.retention, media.purge_batch) == (timedelta(days=3), MEDIA_PURGE_BATCH)
     assert (tenancy.ticket_retention, tenancy.purge_batch) == (timedelta(hours=2), 7)
     assert tenancy.retention == timedelta(days=30)

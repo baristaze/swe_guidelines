@@ -197,6 +197,6 @@ async def test_the_edge_secret_never_reaches_the_app() -> None:
                 (b"x-acme-edge", presented.encode()),
             ],
         }
-        await middleware(scope, None, None)  # type: ignore[arg-type]
+        await middleware(scope, None, None)  # ty: ignore[invalid-argument-type]
     assert [b"x-acme-edge" in headers for headers, _ in seen] == [False, False]
     assert [client for _, client in seen] == [(CLIENT, 0), (EDGE, 0)]

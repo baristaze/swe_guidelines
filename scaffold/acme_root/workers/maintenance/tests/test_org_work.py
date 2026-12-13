@@ -27,7 +27,7 @@ def identity_of(container: WorkerContainer) -> IdentityProviderTwinImpl:
 
 def handler_of(container: WorkerContainer) -> WorkHandlerInterface:
     """The worker's own handler of the kind."""
-    return build_loop(container)._handlers[WorkKind.DELETE_ORG]  # pyright: ignore[reportPrivateUsage]
+    return build_loop(container)._handlers[WorkKind.DELETE_ORG]
 
 
 async def signed_in_owner(container: WorkerContainer) -> TenantContext:
@@ -69,7 +69,7 @@ async def test_a_deleted_org_ends_at_its_provider_and_then_itself(tmp_path: Path
     # the sweep leaves its rows until it has passed.
     org = await container.storage.get_tenancy_storage().read_org(owner.org_id)
     assert org is not None and org.deleted_at is not None and org.name == "Ajax"
-    await build_loop(container)._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await build_loop(container)._sweep_once()
     kept = await container.storage.get_media_storage().read_file(owner.org_id, file.id)
     assert kept is not None, "purged after the retention, not at the next pass"
     # A rerun of the item finds every step done.

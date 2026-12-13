@@ -7,6 +7,7 @@ multipart upload whose parts the client sends straight to the store, each by
 a URL signed for its own number and length. No service holds the bytes of a
 transfer. A service's own write, such as a worker's export, is a `put`."""
 
+import builtins
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -127,7 +128,7 @@ class BucketsInterface(ABC):
     @abstractmethod
     async def list(
         self, org_id: UUID, bucket: Buckets, prefix: str, limit: int, after: str | None = None
-    ) -> list[str]:
+    ) -> builtins.list[str]:
         """The tenant's keys under `prefix`, in lexical order, at most `limit`
         of them, strictly after `after` when one is given. The next page
         starts after the last key returned. The caller picks the bound."""
@@ -194,7 +195,7 @@ class BucketsInterface(ABC):
         limit: int,
         *,
         deadline: datetime | None = None,
-    ) -> list[UploadPart]:
+    ) -> builtins.list[UploadPart]:
         """The parts the store holds for the upload, by number, at most
         `limit` of them, and never more than `MAX_PARTS`: what a resume
         signs around. `UploadNotFound` when the store holds no such upload:

@@ -32,7 +32,7 @@ async def test_a_500_keeps_the_request_id(
 
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(errors) == 1, [r.getMessage() for r in errors]
-    assert errors[0].request_id == body["request_id"]  # type: ignore[attr-defined]
+    assert errors[0].request_id == body["request_id"]  # ty: ignore[missing-attribute]
     assert "the database ate my homework" in (errors[0].exc_text or "")
 
     metrics = await client.get("/metrics")

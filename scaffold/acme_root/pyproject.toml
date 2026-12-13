@@ -38,7 +38,9 @@ dev = [
     "pytest-asyncio>=1.4",
     "pytest-xdist>=3.8",
     "ruff>=0.16.8",
-    "pyright>=1.1.414",
+    # Pinned exactly: a release of ty can add a rule, so the type check moves
+    # only when this pin does.
+    "ty==1.4.0",
     "httpx>=0.28.1",
     # Pinned exactly: `make openapi` regenerates clients/python/src/acme/client/schema/
     # with it and CI checks the committed files are current.

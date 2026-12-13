@@ -19,7 +19,7 @@ open: a cache that cannot count allows the request. They guard against
 runaway clients and are not a security boundary (ADR 0059)."""
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
@@ -135,7 +135,7 @@ async def spend_credential(request: Request, ctx: TenantContext | IdentityContex
 
 
 @asynccontextmanager
-async def failures_counted(request: Request) -> AsyncIterator[None]:
+async def failures_counted(request: Request) -> AsyncGenerator[None]:
     """Around the credential's lookup. An address this process was told is
     over its budget is refused before the lookup, and so before the
     database. A lookup that fails as `NotAuthenticated` (unknown, expired,

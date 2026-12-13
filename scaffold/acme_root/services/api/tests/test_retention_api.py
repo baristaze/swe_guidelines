@@ -32,7 +32,7 @@ async def test_the_settings_set_both_and_the_manager_purges_on_the_same(tmp_path
             owner = await sign_in(client, container)
             answer = await client.get("/v1/retention", headers=owner)
     assert answer.json() == {"org_days": 45, "backup_days": 7}
-    options = container.managers.tenancy._options  # type: ignore[attr-defined]
+    options = container.managers.tenancy._options  # ty: ignore[missing-attribute]
     assert options.retention == timedelta(days=45)
 
 

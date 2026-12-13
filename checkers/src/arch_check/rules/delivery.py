@@ -411,8 +411,8 @@ def unlocked_installs(args: str) -> list[str]:
 
 # --- DEL-11
 
-LINT_TABLES = ("ruff", "mypy", "pyright", "pyrefly", "black", "isort")
-LINT_FILES = ("ruff.toml", ".ruff.toml", "pyrightconfig.json", "mypy.ini", ".mypy.ini")
+LINT_TABLES = ("ruff", "ty", "mypy", "pyright", "pyrefly", "black", "isort")
+LINT_FILES = ("ruff.toml", ".ruff.toml", "ty.toml", "pyrightconfig.json", "mypy.ini", ".mypy.ini")
 
 
 @rule(

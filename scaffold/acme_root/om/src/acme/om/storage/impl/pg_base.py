@@ -7,7 +7,7 @@ existing id."""
 
 import logging
 import re
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncGenerator, Iterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, cast
@@ -401,7 +401,7 @@ class PgStorageBase:
         org_id: UUID,
         user_id: UUID | None = None,
         identity_id: UUID | None = None,
-    ) -> AsyncIterator[AsyncSession]:
+    ) -> AsyncGenerator[AsyncSession]:
         """A short session on the pool of the one role `target` touches, opened
         under the scope of the call. Every connection of that pool carries the
         role's statement deadline from the moment it opens, so no statement

@@ -42,7 +42,7 @@ KINDS = [WorkKind.ORCHESTRATION, WorkKind.WAKE_PARKED]
 
 def handlers_of(container: WorkerContainer) -> Mapping[str, WorkHandlerInterface]:
     """The worker's own handlers."""
-    return build_loop(container)._handlers  # pyright: ignore[reportPrivateUsage]
+    return build_loop(container)._handlers
 
 
 async def drain(

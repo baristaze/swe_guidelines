@@ -159,11 +159,8 @@ def test_every_cache_scope_and_the_publisher_share_one_breaker(tmp_path: Path) -
     scopes and the publisher talk to one Valkey, so the first of them to pay
     the timeouts opens it for all of them."""
     infra = InfraConfiguredImpl(local_settings(tmp_path, **CLOUD_BACKENDS))
-    breakers = {
-        id(cast(CacheBreakerImpl, infra.get_cache(scope))._breaker)  # pyright: ignore[reportPrivateUsage]
-        for scope in CacheScope
-    }
-    breakers.add(id(cast(TopicsBreakerImpl, infra.get_topics())._breaker))  # pyright: ignore[reportPrivateUsage]
+    breakers = {id(cast(CacheBreakerImpl, infra.get_cache(scope))._breaker) for scope in CacheScope}
+    breakers.add(id(cast(TopicsBreakerImpl, infra.get_topics())._breaker))
     assert len(breakers) == 1
 
 

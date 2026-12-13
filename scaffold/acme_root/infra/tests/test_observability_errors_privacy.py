@@ -12,8 +12,9 @@ import io
 import json
 import logging
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from types import FunctionType
 from typing import Any
 
 import httpx
@@ -212,7 +213,7 @@ def unhandled(raising: Callable[[], None]) -> BaseException:
 def test_an_exception_leaves_its_type_and_frames_and_none_of_its_text(
     tracker: Captured,
     lines: io.StringIO,
-    raising: Callable[[], None],
+    raising: FunctionType,
     raised: type[BaseException],
     quoted: tuple[str, ...],
 ) -> None:
@@ -280,7 +281,7 @@ def test_an_exception_a_line_names_is_its_type(tracker: Captured, lines: io.Stri
 
 
 @contextmanager
-def deployed() -> Iterator[io.StringIO]:
+def deployed() -> Generator[io.StringIO]:
     """Logging as boot sets it in a deployed process: JSON lines, with the
     root at INFO, the deployed default. The HTTP clients' loggers start from
     no level of their own, whatever ran before, and everything is put back

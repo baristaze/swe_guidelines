@@ -43,7 +43,7 @@ async def test_the_access_line_carries_the_route_and_its_time_as_fields(
     with caplog.at_level(logging.INFO, logger="acme.services.api.gateway.observability"):
         await client.get("/v1/change-events?after_seq=7")
     (access,) = [r for r in caplog.records if r.name == "acme.services.api.gateway.observability"]
-    fields = access.http  # type: ignore[attr-defined]
+    fields = access.http  # ty: ignore[missing-attribute]
     assert {k: fields[k] for k in ("method", "route", "status")} == {
         "method": "GET",
         "route": "/v1/change-events",
@@ -62,7 +62,7 @@ async def test_the_access_line_carries_the_request_id(
         response = await client.get("/v1/change-events?after_seq=7")
     lines = [r for r in caplog.records if r.name == "acme.services.api.gateway.observability"]
     assert len(lines) == 1, [r.getMessage() for r in lines]
-    assert lines[0].request_id == response.headers["x-request-id"]  # type: ignore[attr-defined]
+    assert lines[0].request_id == response.headers["x-request-id"]  # ty: ignore[missing-attribute]
 
 
 def test_uvicorn_keeps_no_access_log_and_prints_no_path_and_no_query_string() -> None:

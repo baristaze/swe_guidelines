@@ -108,4 +108,4 @@ def _counts(result: object) -> tuple[int, int]:
     """The script's two integers, whatever the driver wrapped them in."""
     if not isinstance(result, list | tuple) or len(result) != 2:
         raise GlideError(f"increment script returned {result!r}")
-    return int(result[0]), int(result[1])  # type: ignore[call-overload]
+    return int(result[0]), int(result[1])

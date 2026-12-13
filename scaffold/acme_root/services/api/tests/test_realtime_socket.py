@@ -355,7 +355,7 @@ def test_a_hello_that_cannot_read_the_head_leaves_no_task_behind(
 
     async def counted_drain(self: SendBuffer, websocket: object) -> None:
         drains.append("started")
-        await real_drain(self, websocket)  # type: ignore[arg-type]
+        await real_drain(self, websocket)  # ty: ignore[invalid-argument-type]
 
     monkeypatch.setattr(SendBuffer, "drain", counted_drain)
     with TestClient(create_app(container)) as tc:
@@ -412,7 +412,7 @@ def socket_handlers(container: AppContainer) -> int:
     """The topic handlers this process holds for sockets. One per open socket
     that subscribed; a socket that ended and left one behind is a leak."""
     topics = container.infra.get_topics()
-    subscribers = topics._subscribers._handlers.get(Topics.ENTITY_CHANGED, {})  # type: ignore[attr-defined]
+    subscribers = topics._subscribers._handlers.get(Topics.ENTITY_CHANGED, {})  # ty: ignore[missing-attribute]
     return sum(1 for consumer, _ in subscribers.values() if consumer.startswith("socket:"))
 
 
@@ -438,7 +438,7 @@ def test_a_command_that_fails_closes_the_socket_and_leaves_no_subscription(
     async def head(self: object, ctx: object) -> int:
         if failing["now"]:
             raise BackendFailed("postgres", "read_head", "connection refused")
-        return await working(self, ctx)  # type: ignore[arg-type]
+        return await working(self, ctx)  # ty: ignore[invalid-argument-type]
 
     monkeypatch.setattr(service, "head", head)
     with TestClient(create_app(container)) as tc:
@@ -492,7 +492,7 @@ def test_a_socket_the_database_did_not_answer_in_time_logs_warnings(
                 "the database did not answer in time: a statement passed its deadline"
             )
         reads["left"] -= 1
-        return await working(self, ctx)  # type: ignore[arg-type]
+        return await working(self, ctx)  # ty: ignore[invalid-argument-type]
 
     monkeypatch.setattr(service, "head", head)
     kept = KeptLines()
@@ -643,7 +643,7 @@ async def test_the_recheck_runs_every_interval_until_it_is_refused(tmp_path: Pat
         asked.append(time.monotonic())
         return next(answers)
 
-    service.recheck = recheck  # type: ignore[method-assign]
+    service.recheck = recheck  # ty: ignore[invalid-assignment]
     ended: list[str] = []
     began = time.monotonic()
     await asyncio.wait_for(

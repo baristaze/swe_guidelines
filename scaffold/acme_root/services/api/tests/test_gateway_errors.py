@@ -45,7 +45,7 @@ async def test_a_5xx_message_stays_in_the_log(
     assert om.json()["error"]["message"] == "internal error"
 
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert [r.request_id for r in errors] == [  # type: ignore[attr-defined]
+    assert [r.request_id for r in errors] == [  # ty: ignore[missing-attribute]
         infra.headers["x-request-id"],
         om.headers["x-request-id"],
     ]
@@ -80,7 +80,7 @@ async def test_an_unavailable_failure_is_a_warning_and_not_an_error(
             "request_id": answer.headers["x-request-id"],
         }
     lines = [r for r in caplog.records if r.name == "acme.services.api.gateway.errors"]
-    assert [(r.levelno, r.request_id) for r in lines] == [  # type: ignore[attr-defined]
+    assert [(r.levelno, r.request_id) for r in lines] == [  # ty: ignore[missing-attribute]
         (logging.WARNING, answer.headers["x-request-id"]) for answer in answers
     ]
     assert "a statement passed its deadline" in lines[0].getMessage()

@@ -4,7 +4,7 @@ Retry-After, a flood of dead tokens stops reaching the database once its
 address has spent its budget, and with Valkey unreachable both limits allow."""
 
 import random
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -27,22 +27,21 @@ FLOOD = 100
 def settings_over_the_stack(tmp_path: Path, **overrides: Any) -> ApiSettings:
     """The database from ACME_DATABASE_URL and the cache on the compose
     Valkey, unless a test names another; refused unless both are local."""
-    settings = ApiSettings(
-        **{
-            "cache_backend": "valkey",
-            "topics_backend": "memory",
-            "buckets_backend": "local",
-            "buckets_root": tmp_path / "buckets",
-            "queues_backend": "memory",
-            "secrets_backend": "local",
-            "sentry_dsn": None,
-            "otel_endpoint": None,
-            "identity_provider": "twin",
-            "credential_rate_limit_reads": BUDGET,
-            "failed_authentication_limit": BUDGET,
-            **overrides,
-        }
-    )
+    values: dict[str, Any] = {
+        "cache_backend": "valkey",
+        "topics_backend": "memory",
+        "buckets_backend": "local",
+        "buckets_root": tmp_path / "buckets",
+        "queues_backend": "memory",
+        "secrets_backend": "local",
+        "sentry_dsn": None,
+        "otel_endpoint": None,
+        "identity_provider": "twin",
+        "credential_rate_limit_reads": BUDGET,
+        "failed_authentication_limit": BUDGET,
+        **overrides,
+    }
+    settings = ApiSettings(**values)
     settings.refuse_remote()
     return settings
 
@@ -56,7 +55,7 @@ def an_address() -> str:
 @asynccontextmanager
 async def over_the_stack(
     tmp_path: Path, **overrides: Any
-) -> AsyncIterator[tuple[AppContainer, httpx.AsyncClient, dict[str, str]]]:
+) -> AsyncGenerator[tuple[AppContainer, httpx.AsyncClient, dict[str, str]]]:
     """One process over the stack, a client from an address of its own, and
     the headers of a fresh owner's session."""
     container = AppContainer.build(settings_over_the_stack(tmp_path, **overrides))

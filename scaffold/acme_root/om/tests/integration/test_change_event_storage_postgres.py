@@ -41,7 +41,7 @@ class TestChangeEventStoragePostgres(ChangeEventStorageContract):
         assert (await storage.append_change_events(org, [make_change_event(org)]))[0].seq == 8
         async with pg_sessions[DatabaseRole.ACTIVITY]() as session:
             await set_scope(session, org, None, None)
-            assert (await session.get(ChangeEventCursors, org)).head == 8  # type: ignore[union-attr]
+            assert (await session.get(ChangeEventCursors, org)).head == 8  # ty: ignore[missing-union-attribute]
 
     async def test_a_number_commits_only_after_the_numbers_below_it(
         self, storage: ChangeEventStorageInterface, pg_sessions: dict[DatabaseRole, SessionFactory]

@@ -42,11 +42,11 @@ import json
 import logging
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 # --------------------------------------------------------------------- counter
 
@@ -201,7 +201,7 @@ def install() -> None:
         finally:
             REC.record("EXECMANY", f"[{len(seq)} rows] {operation}")
 
-    cursor._executemany = many_wrapper  # type: ignore[assignment]
+    cursor._executemany = many_wrapper  # ty: ignore[invalid-assignment]
     session_for = pg_base.PgStorageBase._session_for
 
     @asynccontextmanager
@@ -225,7 +225,7 @@ def install() -> None:
         finally:
             CURRENT.reset(token)
 
-    pg_base.PgStorageBase._session_for = labelled  # type: ignore[method-assign]
+    pg_base.PgStorageBase._session_for = labelled
 
 
 PROVIDERS = {
@@ -363,7 +363,7 @@ class World:
 
 
 @asynccontextmanager
-async def world(name: str) -> AsyncIterator[World]:
+async def world(name: str) -> AsyncGenerator[World]:
     """The API and the worker over the audit database, the counter installed."""
     install()
     import httpx
@@ -424,7 +424,12 @@ async def world(name: str) -> AsyncIterator[World]:
 # --------------------------------------------------------------------- run
 
 
-Flow = Callable[[World], Awaitable[None]]
+class Flow(Protocol):
+    """A flow: an async function of the world, known by its name."""
+
+    __name__: str
+
+    def __call__(self, w: World, /) -> Awaitable[None]: ...
 
 
 def load_flows(path: Path) -> list[Flow]:

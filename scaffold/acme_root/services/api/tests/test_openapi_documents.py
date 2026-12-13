@@ -223,7 +223,7 @@ def test_a_type_read_and_written_differently_has_a_schema_per_mode_in_its_docume
     answer = view("PriceView", "leases", own=leases_money, other=media_money)
     media, leases = APIRouter(tags=["media"]), APIRouter(tags=["leases"])
 
-    def price(body: request) -> None:  # pyright: ignore[reportInvalidTypeForm] (a type built at run time)
+    def price(body: request) -> None:  # ty: ignore[invalid-type-form] (a type built at run time)
         return None
 
     media.add_api_route("/media/price", price, methods=["POST"])
@@ -251,7 +251,7 @@ def test_a_generic_type_is_its_modules_under_the_name_its_parameters_give_it() -
         items: list[T]
 
     router = APIRouter(tags=["media"])
-    router.add_api_route("/media/items", lambda: None, response_model=Page[item])
+    router.add_api_route("/media/items", lambda: None, response_model=Page[item])  # ty: ignore[invalid-type-form] (a type built at run time)
 
     schemas = documents(app_of(router))["media"]["components"]["schemas"]
 
@@ -359,8 +359,13 @@ def test_an_enum_default_of_a_request_field_is_its_member_in_the_python_client(
         capture_output=True,
     )
 
+    # Named file by file, since ty filters a folder it is handed through the
+    # include list in ty.toml, which this one lies outside; and from its
+    # parent, so `from . import leases` resolves.
+    generated = sorted((tmp_path / "py").rglob("*.py"))
+    assert generated
     typed = subprocess.run(
-        [sys.executable, "-m", "pyright", tmp_path / "py"],
+        [sys.executable, "-m", "ty", "check", "--extra-search-path", tmp_path, *generated],
         cwd=ROOT,
         capture_output=True,
         text=True,

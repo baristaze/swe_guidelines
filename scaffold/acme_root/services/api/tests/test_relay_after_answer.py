@@ -147,7 +147,7 @@ async def test_a_relay_that_fails_after_the_answer_is_logged_and_the_sweep_relay
     assert response.status_code == 201, "the answer never waits on the relay"
     (failed,) = [r for r in caplog.records if r.name == "acme.om.outbox.impl.relay"]
     assert "failed; the sweep retries" in failed.getMessage()
-    assert failed.request_id == response.headers["x-request-id"]  # type: ignore[attr-defined]
+    assert failed.request_id == response.headers["x-request-id"]  # ty: ignore[missing-attribute]
     outbox = container.storage.get_outbox_storage()
     assert await outbox.oldest_pending_at() is not None
 
@@ -239,4 +239,4 @@ async def test_the_access_line_times_the_answer_not_the_relay(
     (relayed,) = relay_started
     # The line rounds to a tenth of a millisecond; so does the bound.
     until_the_relay = round((relayed - sent) * 1000, 1)
-    assert access.http["duration_ms"] <= until_the_relay  # type: ignore[attr-defined]
+    assert access.http["duration_ms"] <= until_the_relay  # ty: ignore[missing-attribute]

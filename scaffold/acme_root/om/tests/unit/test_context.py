@@ -88,7 +88,7 @@ def test_every_stage_is_a_request_context_and_only_admin_is_an_identity() -> Non
 def test_a_stage_is_immutable() -> None:
     rctx = request()
     with pytest.raises(ValidationError, match="frozen"):
-        rctx.request_id = new_id()  # pyright: ignore[reportAttributeAccessIssue]
+        rctx.request_id = new_id()  # ty: ignore[invalid-assignment]
 
 
 # The transitions: each produces its stage and refuses what it must.
@@ -324,7 +324,7 @@ def test_a_request_at_the_edge_names_no_cause_and_a_handoff_carries_one() -> Non
     assert (ctx.request_id, ctx.caused_by_request_id) == (handoff.request_id, causing)
 
 
-# The scopes: typed assignments pyright proves, and the runtime reads them.
+# The scopes: typed assignments the type check proves, and the runtime reads them.
 
 
 def test_every_stage_satisfies_the_scopes_it_carries() -> None:

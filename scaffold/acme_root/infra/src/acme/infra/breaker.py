@@ -25,7 +25,7 @@ through after a cool-down, and `closed` when that call comes back in time.
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import timedelta
 
@@ -85,7 +85,7 @@ class Breaker:
         return True
 
     @contextmanager
-    def measured(self) -> Iterator[None]:
+    def measured(self) -> Generator[None]:
         """Brackets a call that `allows()` let through and records what it
         cost. A call cancelled before it spent the timeout (its caller left,
         or an outer deadline passed) says nothing about the dependency: it is

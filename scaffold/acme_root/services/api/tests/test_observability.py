@@ -3,7 +3,7 @@ on it, so the context the tenancy manager builds carries a real trace id
 whenever a tracer provider is configured. The span holds nothing the caller
 wrote."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import httpx
@@ -88,7 +88,7 @@ some of what the caller wrote."""
 
 
 @contextmanager
-def finished_spans() -> Iterator[InMemorySpanExporter]:
+def finished_spans() -> Generator[InMemorySpanExporter]:
     """Every span that ends inside the block."""
     ensure_tracer_provider()
     provider = trace.get_tracer_provider()

@@ -298,8 +298,8 @@ format-check: ## Ruff format, check only
 	uv run ruff format --check .
 
 .PHONY: typecheck
-typecheck: ## Pyright over every distribution and the scripts
-	uv run pyright
+typecheck: ## ty over every distribution and the scripts, configured in ty.toml
+	uv run ty check
 
 .PHONY: arch-check
 arch-check: ## The guideline's static checks, configured in pyproject.toml

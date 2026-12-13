@@ -334,6 +334,16 @@ def test_del_11_member_lint_config_and_no_check_target_fail(tmp_path):
     ]
 
 
+def test_del_11_the_type_checks_config_lives_at_the_root(tmp_path):
+    files = workspace(**{"ty.toml": "", "Makefile": "check:\n\ttrue\n"})
+    assert found(tmp_path, "DEL-11", files) == (0, [])
+    files["om/pyproject.toml"] += '\n[tool.ty.rules]\nall = "warn"\n'
+    files["infra/ty.toml"] = ""
+    shutil.rmtree(tmp_path)
+    code, where = found(tmp_path, "DEL-11", files)
+    assert (code, sorted(p for _, p, _ in where)) == (1, ["infra/ty.toml", "om/pyproject.toml"])
+
+
 def test_del_11_a_recorded_workspace_substitution_is_an_option(tmp_path):
     pyproject = WORKSPACE + '\n[tool.arch-check.options.DEL-11]\ntypescript_workspace = "npm"\n'
     files = workspace(**{"Makefile": "check:\n\ttrue\n", "apps/portal/package.json": "{}", "package.json": "{}"})

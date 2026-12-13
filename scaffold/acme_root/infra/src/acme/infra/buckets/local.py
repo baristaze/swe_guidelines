@@ -1,4 +1,5 @@
 import asyncio
+import builtins
 import hashlib
 import hmac
 import json
@@ -127,7 +128,7 @@ class BucketsLocalImpl(BucketsInterface):
 
     async def list(
         self, org_id: UUID, bucket: Buckets, prefix: str, limit: int, after: str | None = None
-    ) -> list[str]:
+    ) -> builtins.list[str]:
         base = self._bucket_root(bucket) / str(org_id)
 
         def walk() -> list[str]:
@@ -213,7 +214,7 @@ class BucketsLocalImpl(BucketsInterface):
         return self._signed_url("PUT", f"/{bucket.value}/{object_key(org_id, key)}", params, ttl)
 
     @staticmethod
-    def _held(folder: Path, limit: int = MAX_PARTS) -> list[UploadPart]:
+    def _held(folder: Path, limit: int = MAX_PARTS) -> builtins.list[UploadPart]:
         parts = [
             UploadPart(number=int(p.stem), size_bytes=p.stat().st_size)
             for p in folder.glob("*.part")
@@ -229,7 +230,7 @@ class BucketsLocalImpl(BucketsInterface):
         limit: int,
         *,
         deadline: datetime | None = None,
-    ) -> list[UploadPart]:
+    ) -> builtins.list[UploadPart]:
         stored_key = object_key(org_id, key)
         return await asyncio.to_thread(
             lambda: self._held(self._upload(bucket, stored_key, upload_id), limit)

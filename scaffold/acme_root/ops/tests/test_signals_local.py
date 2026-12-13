@@ -138,7 +138,7 @@ async def test_the_metric_delta_is_now_minus_then_over_the_summed_selector() -> 
     assert await reader(stores, []).metric_delta("c", {}, NOW - timedelta(minutes=1)) == 42.0
     stores.counter_then, stores.counter_now = 50.0, 5.0  # a reset: from the reset
     assert await reader(stores, []).metric_delta("c", {}, NOW - timedelta(minutes=1)) == 5.0
-    stores.counter_now = None  # type: ignore[assignment]
+    stores.counter_now = None  # ty: ignore[invalid-assignment]
     stores.counter_then = None
     assert await reader(stores, []).metric_delta("c", {}, NOW - timedelta(minutes=1)) is None
 

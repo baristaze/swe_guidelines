@@ -105,7 +105,7 @@ async def test_a_name_never_climbs_out_of_its_tenant(tmp_path: Path, name: str) 
 
 
 async def test_the_cloud_store_keeps_a_tenants_secret_under_its_prefix() -> None:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
     from contextlib import asynccontextmanager
     from datetime import timedelta
     from typing import Any
@@ -122,13 +122,13 @@ async def test_the_cloud_store_keeps_a_tenants_secret_under_its_prefix() -> None
     class Session:
         def client(self, *args: Any, **kwargs: Any) -> Any:
             @asynccontextmanager
-            async def open_client() -> AsyncIterator[Client]:
+            async def open_client() -> AsyncGenerator[Client]:
                 yield Client()
 
             return open_client()
 
     impl = SecretsAwsImpl(
-        Session(),  # type: ignore[arg-type]
+        Session(),  # ty: ignore[invalid-argument-type]
         region="r",
         name_prefix="acme/staging/app/",
         timeout=timedelta(seconds=1),

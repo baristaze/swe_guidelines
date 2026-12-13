@@ -64,7 +64,7 @@ The shape is the API, `services/api/`. Under `services/<service-name>/`:
 | `.github/workflows/ci.yml`, `scripts/cloud_create.sh` | the service in the image matrix, and `images build (<service-name>)` in the required checks and the service in the loop over `api maintenance` |
 | `scripts/cloud_nuke.sh`, `.agents/skills/ops-infra-as-code/SKILL.md` | `-var "<svc>_image=..."` beside `api_image`: the script reads it from the state and refuses when it is missing, as it does `api_image`, and the skill's plan names it |
 | `deployment/docker/api.Dockerfile` | the gateway's `pyproject.toml` and its folder, copied as the API's own are |
-| `pyrightconfig.json`, `ruff.toml`, `pyproject.toml` (root) | the gateway's and the service's `src` and `tests` in pyright's `include` (the service's tests in `extraPaths`), in ruff's `src`, and in pytest's `testpaths` |
+| `ty.toml`, `ruff.toml`, `pyproject.toml` (root) | the gateway's and the service's `src` and `tests` in ty's `src.include` (the service's tests in `environment.extra-paths`), in ruff's `src`, and in pytest's `testpaths` |
 | each test that names the gateway's old path (`grep -rln '<name>.services.api.gateway' .`) | its import, from the gateway distribution |
 | `llms.txt` | the line linking its `README.md`, below the section's marker under System developers |
 

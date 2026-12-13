@@ -18,7 +18,7 @@ served from the reserve reads and writes what it would from the pool, and a
 call without the mark is served from the pool alone. The authoritative lane
 stays on the request, where admission wrote it."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -26,7 +26,7 @@ holder_call_var: ContextVar[bool] = ContextVar("acme_holder_call", default=False
 
 
 @contextmanager
-def as_holder_call() -> Iterator[None]:
+def as_holder_call() -> Generator[None]:
     """Marks everything run inside as a holder's call, until it ends."""
     token = holder_call_var.set(True)
     try:

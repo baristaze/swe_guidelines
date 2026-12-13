@@ -50,7 +50,7 @@ Retention.__abstractmethods__ = frozenset()
 
 @pytest.fixture
 def retention() -> Retention:
-    return Retention()  # pyright: ignore[reportAbstractUsage] (a partial double)
+    return Retention()  # ty: ignore[abstract-class-instantiation] (a partial double)
 
 
 @pytest.fixture

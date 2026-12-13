@@ -14,7 +14,7 @@ import inspect
 import json
 import time
 from annotationlib import Format
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -42,7 +42,7 @@ NOW = "2026-09-26T10:00:00.000Z"
 
 
 @asynccontextmanager
-async def serving(container: AppContainer) -> AsyncIterator[httpx.AsyncClient]:
+async def serving(container: AppContainer) -> AsyncGenerator[httpx.AsyncClient]:
     app = create_app(container)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

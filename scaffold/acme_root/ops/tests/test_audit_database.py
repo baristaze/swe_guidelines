@@ -61,7 +61,9 @@ async def test_a_run_makes_seeds_reads_and_drops_its_own_database(
     assert printed.rstrip().endswith("heavy")
 
     results = tmp_path / "calls.json"
-    ran = await asyncio.to_thread(
+    # ty reads subprocess.run through to_thread as all of its overloads at once,
+    # so it cannot see that text=True gives str.
+    ran: subprocess.CompletedProcess[str] = await asyncio.to_thread(  # ty: ignore[invalid-assignment]
         subprocess.run,
         [
             sys.executable,
@@ -80,7 +82,7 @@ async def test_a_run_makes_seeds_reads_and_drops_its_own_database(
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert "0 flows failed" in ran.stdout
-    folded = await asyncio.to_thread(
+    folded: subprocess.CompletedProcess[str] = await asyncio.to_thread(  # ty: ignore[invalid-assignment]
         subprocess.run,
         [sys.executable, str(ROOT / "ops" / "audit" / "dbcalls.py"), "summary", str(results)],
         capture_output=True,

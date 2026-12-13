@@ -19,7 +19,7 @@ defaults are not changed by anything here.
 
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -43,20 +43,19 @@ pytestmark = pytest.mark.integration
 def settings_over_postgres(tmp_path: Path, **overrides: Any) -> ApiSettings:
     """The database from ACME_DATABASE_URL and everything else in the
     process; refused unless the database is local."""
-    settings = ApiSettings(
-        **{
-            "cache_backend": "memory",
-            "topics_backend": "memory",
-            "buckets_backend": "local",
-            "buckets_root": tmp_path / "buckets",
-            "queues_backend": "memory",
-            "secrets_backend": "local",
-            "sentry_dsn": None,
-            "otel_endpoint": None,
-            "identity_provider": "twin",
-            **overrides,
-        }
-    )
+    values: dict[str, Any] = {
+        "cache_backend": "memory",
+        "topics_backend": "memory",
+        "buckets_backend": "local",
+        "buckets_root": tmp_path / "buckets",
+        "queues_backend": "memory",
+        "secrets_backend": "local",
+        "sentry_dsn": None,
+        "otel_endpoint": None,
+        "identity_provider": "twin",
+        **overrides,
+    }
+    settings = ApiSettings(**values)
     settings.refuse_remote()
     return settings
 
@@ -64,7 +63,7 @@ def settings_over_postgres(tmp_path: Path, **overrides: Any) -> ApiSettings:
 @asynccontextmanager
 async def over_postgres(
     tmp_path: Path, **overrides: Any
-) -> AsyncIterator[tuple[AppContainer, httpx.AsyncClient, dict[str, str]]]:
+) -> AsyncGenerator[tuple[AppContainer, httpx.AsyncClient, dict[str, str]]]:
     """The API over Postgres under the bounds a test names, and the headers of
     a fresh owner's session."""
     container = AppContainer.build(settings_over_postgres(tmp_path, **overrides))
@@ -78,7 +77,7 @@ async def over_postgres(
 
 
 @asynccontextmanager
-async def files_locked(container: AppContainer) -> AsyncIterator[None]:
+async def files_locked(container: AppContainer) -> AsyncGenerator[None]:
     """Another transaction holds `core.files` in the one mode a read waits on,
     the way a migration's `DROP INDEX` queued behind a long transaction does.
     It is its own connection, outside the API's pool."""
@@ -156,7 +155,7 @@ async def test_a_checkout_past_its_bound_answers_unavailable(
     request's own checkout waits the bound and gets nothing."""
     container, client, owner = pool_of_one
     before = counted("checkout_timeout")
-    runtime = container.storage._sessions[DatabaseRole.CORE]  # type: ignore[attr-defined]
+    runtime = container.storage._sessions[DatabaseRole.CORE]  # ty: ignore[missing-attribute]
     caplog.handler.addFilter(RequestIdFilter())
     with caplog.at_level(logging.WARNING):
         async with runtime() as holder:
@@ -194,11 +193,11 @@ async def pools_of_one_and_a_reserve(tmp_path: Path) -> AsyncIterator[Served]:
 
 
 @asynccontextmanager
-async def every_pool_held(container: AppContainer) -> AsyncIterator[None]:
+async def every_pool_held(container: AppContainer) -> AsyncGenerator[None]:
     """Another checkout holds the one connection of every pool the process
     opened, on every role and under both logins, as a slow database's writes
     do. The reserves are left free."""
-    engines = container.storage._engines  # type: ignore[attr-defined]
+    engines = container.storage._engines  # ty: ignore[missing-attribute]
     async with AsyncExitStack() as stack:
         for (_, _, reserve), engine in engines.items():
             if not reserve:

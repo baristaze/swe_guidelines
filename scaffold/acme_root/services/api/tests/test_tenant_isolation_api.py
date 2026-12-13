@@ -217,7 +217,7 @@ async def test_no_by_id_route_reaches_another_tenants_row(
     rows are untouched afterwards."""
     caller, other = tenants
     for method, path, extra in by_id_routes(other):
-        sent = {**extra, "headers": {**caller.headers, **extra.get("headers", {})}}
+        sent: dict[str, Any] = {**extra, "headers": {**caller.headers, **extra.get("headers", {})}}
         answered = await client.request(method, path, **sent)
         assert answered.status_code == 404, f"{method} {path}: {answered.status_code}"
         # The refusal names back the id the caller named and nothing else of B's.

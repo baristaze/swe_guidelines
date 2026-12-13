@@ -112,7 +112,7 @@ Tenants.__abstractmethods__ = frozenset()
 
 
 def listed(contexts: Sequence[TenantContext], requeued: Sequence[int] = (0,)) -> Tenants:
-    return Tenants(contexts, requeued)  # pyright: ignore[reportAbstractUsage] (a partial double)
+    return Tenants(contexts, requeued)  # ty: ignore[abstract-class-instantiation] (a partial double)
 
 
 class Outbox(OutboxRelayInterface):
@@ -150,7 +150,7 @@ Outbox.__abstractmethods__ = frozenset()
 
 
 def quiet_outbox(relayed: Sequence[int] = (0,)) -> Outbox:
-    return Outbox(relayed)  # pyright: ignore[reportAbstractUsage] (a partial double)
+    return Outbox(relayed)  # ty: ignore[abstract-class-instantiation] (a partial double)
 
 
 def service_contexts(count: int) -> list[TenantContext]:
@@ -229,7 +229,7 @@ async def test_a_spent_budget_stops_the_pass_and_the_next_resumes_where_it_stopp
         outbox,
     )
     for _ in range(len(contexts) + 1):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     ids = [ctx.org_id for ctx in sorted(contexts, key=lambda ctx: ctx.org_id)]
     expected = [(name, org_id) for org_id in [*ids, ids[0]] for name in ("one", "two")]
     assert calls == expected, "a tenant a pass, in turn, round to the first again"
@@ -241,7 +241,7 @@ async def test_a_pass_within_its_budget_reaches_every_tenant(tmp_path: Path) -> 
     contexts = service_contexts(3)
     calls: list[tuple[str, UUID]] = []
     loop = sweeping(container, listed(contexts), {"one": recording(calls, "one")}, fast_options())
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert sorted(org for _, org in calls) == sorted(ctx.org_id for ctx in contexts)
 
 
@@ -310,7 +310,7 @@ async def test_a_period_opens_only_in_the_tenants_the_read_names(tmp_path: Path)
         chore_tenants=due_in([orgs["beta"], orgs["gamma"]]),
     )
     for _ in range(2):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     contexts = await container.managers.work.maintenance_contexts(request())
     by_org = {ctx.org_id: ctx for ctx in contexts}
     opened: dict[str, list[str | None]] = {}
@@ -343,7 +343,7 @@ async def test_a_spent_budget_stops_the_chores_and_the_next_pass_reads_on_after_
         chore_tenants=due_in(due, asked),
     )
     for _ in range(len(due) + 1):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     assert calls == [(name, org_id) for org_id in [*due, due[0]] for name in ("one", "two")]
     assert asked == [None, due[0], due[1], None], "each pass reads on after the last one run"
 
@@ -368,7 +368,7 @@ async def test_a_full_page_of_tenants_due_is_read_on_from_by_the_next_pass(
         chore_tenants=due_in(due, asked),
     )
     for _ in range(3):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     assert [org_id for _, org_id in calls] == [*due, *due[:2]]
     assert asked == [None, due[1], None]
 
@@ -396,7 +396,7 @@ async def test_a_failing_chore_or_read_stops_no_other_step(tmp_path: Path) -> No
         chores={"failing": failing, "one": recording(calls, "one")},
         chore_tenants=due_in(due),
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert calls == [("one", due[0]), ("failing", due[1]), ("one", due[1])]
 
     async def broken(rctx: RequestContext, after: UUID | None, limit: int) -> list[UUID]:
@@ -418,7 +418,7 @@ async def test_a_failing_chore_or_read_stops_no_other_step(tmp_path: Path) -> No
         chores={"one": recording(calls, "one")},
         chore_tenants=broken,
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert len(calls) == 3, "no chore runs without the read"
     assert len(purged) == len(contexts) and across == ["across"]
 
@@ -452,7 +452,7 @@ async def test_a_full_batch_is_purged_again_while_the_budget_lasts(tmp_path: Pat
         },
         fast_options(purge_batch=2),
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert [name for name, _ in calls] == [
         "backlog",
         "drained",
@@ -473,8 +473,8 @@ async def test_a_spent_budget_leaves_a_full_batch_for_the_next_pass(tmp_path: Pa
         {"backlog": recording(calls, "backlog", (2,))},
         fast_options(purge_batch=2, sweep_budget=timedelta(0)),
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
+    await loop._sweep_once()
     assert len(calls) == 2, "one batch a pass"
 
 
@@ -493,7 +493,7 @@ async def test_only_a_tenant_with_nothing_left_is_offered_to_be_marked_purged(
         return 1 if ctx.org_id == busy.org_id else 0
 
     loop = sweeping(container, work, {"step": step}, fast_options())
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert work.marked == [idle.org_id]
 
 
@@ -545,7 +545,7 @@ async def test_a_deleted_tenant_is_marked_purged_once_nothing_is_left_and_skippe
     assert all((await rows_of(container, expired)).values())
     assert await buckets.exists(expired, Buckets.USER_FILE_UPLOADS, file.key)
 
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     first = await tenancy.read_org(expired)
     assert first is not None and first.purged_at is None, "this pass took its rows"
     assert await rows_of(container, expired) == {
@@ -557,7 +557,7 @@ async def test_a_deleted_tenant_is_marked_purged_once_nothing_is_left_and_skippe
     assert not await buckets.exists(expired, Buckets.USER_FILE_UPLOADS, file.key)
     assert await container.storage.get_change_event_storage().read_head(expired) == 0
 
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     marked = await tenancy.read_org(expired)
     assert marked is not None and marked.purged_at is not None, "nothing was left"
     kept = await tenancy.read_org(recent)
@@ -587,7 +587,7 @@ async def test_a_pass_reads_no_org_row_to_ask_whether_a_tenant_expired(
         return await read_org(org_id)
 
     monkeypatch.setattr(storage, "read_org", counted)
-    await build_loop(container)._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await build_loop(container)._sweep_once()
     assert reads == []
 
 
@@ -603,7 +603,7 @@ async def test_a_pass_says_how_long_it_took_on_one_line(
         fast_options(sweep_budget=timedelta(0)),
     )
     with caplog.at_level(logging.INFO, logger="acme.workers.maintenance.loop"):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     (record,) = [r for r in caplog.records if hasattr(r, "sweep")]
     line = json.loads(JsonFormatter().format(record))
     assert line["sweep"]["tenants"] == 1 and line["sweep"]["of"] == 3
@@ -632,7 +632,7 @@ async def test_a_pass_reads_the_queue_and_the_outbox_onto_its_line_and_its_gauge
     outbox.failed = 3
     loop = sweeping(container, work, {}, fast_options(), outbox)
     with caplog.at_level(logging.INFO, logger="acme.workers.maintenance.loop"):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     line = pass_line(caplog)
     assert line["work_oldest_ready_seconds"] == 660
     assert line["work_failed_recently"] == 2
@@ -661,7 +661,7 @@ async def test_a_gauge_that_cannot_be_read_is_left_off_the_line_and_as_it_was(
     OUTBOX_FAILED_RECENTLY.set(4)
     loop = sweeping(container, work, {}, fast_options(), outbox)
     with caplog.at_level(logging.INFO, logger="acme.workers.maintenance.loop"):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     line = pass_line(caplog)
     assert "work_oldest_ready_seconds" not in line
     assert "outbox_failed_recently" not in line
@@ -703,7 +703,7 @@ async def test_the_systems_size_is_counted_on_the_first_pass_then_once_an_interv
             tally=tally,
         )
         for _ in range(3):
-            await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+            await loop._sweep_once()
     assert (hourly.calls, every.calls) == (1, 3)
 
 
@@ -720,10 +720,10 @@ async def test_a_failed_count_is_tried_again_on_the_next_pass_and_stops_no_other
         tally=tally,
     )
     with caplog.at_level(logging.INFO, logger="acme.workers.maintenance.loop"):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     assert pass_line(caplog)["work_failed_recently"] == 0, "the gauges are read after it"
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
+    await loop._sweep_once()
     assert tally.calls == 2
 
 
@@ -735,12 +735,12 @@ async def test_the_worker_keeps_the_tally_the_operator_plane_reads(tmp_path: Pat
     storage = container.storage.get_tenancy_storage()
     assert await storage.read_system_size() is None
     loop = build_loop(container)
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     tally = await storage.read_system_size()
     assert tally is not None
     # The org and its owner's personal org, and the owner in each.
     assert (tally.tenants, tally.users) == (2, 2)
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert await storage.read_system_size() == tally
 
 
@@ -760,7 +760,7 @@ async def test_the_requeue_runs_once_a_pass_across_tenants_before_any_tenant(
         fast_options(sweep_budget=timedelta(0)),
     )
     for _ in range(2):
-        await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+        await loop._sweep_once()
     assert work.calls == ["requeue", "contexts", "requeue", "contexts"]
     assert len(calls) == 2, "a tenant a pass, and the requeue in none of them"
 
@@ -771,12 +771,12 @@ async def test_a_full_requeue_batch_is_requeued_again_while_the_budget_lasts(
     container = build_container(tmp_path)
     work = listed(service_contexts(0), requeued=(2, 2, 1))
     loop = sweeping(container, work, {}, fast_options(requeue_batch=2))
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert work.calls == ["requeue", "requeue", "requeue", "contexts"]
 
     spent = listed(service_contexts(0), requeued=(2,))
     loop = sweeping(container, spent, {}, fast_options(requeue_batch=2, sweep_budget=timedelta(0)))
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert spent.calls == ["requeue", "contexts"], "past the budget, one batch a pass"
 
 
@@ -789,7 +789,7 @@ async def test_the_relay_runs_again_while_its_batch_comes_back_full(tmp_path: Pa
     loop = sweeping(
         container, listed(service_contexts(0)), {}, fast_options(outbox_batch=2), outbox
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert outbox.relays == 3
 
     spent = quiet_outbox(relayed=(2,))
@@ -800,8 +800,8 @@ async def test_the_relay_runs_again_while_its_batch_comes_back_full(tmp_path: Pa
         fast_options(outbox_batch=2, sweep_budget=timedelta(0)),
         spent,
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
+    await loop._sweep_once()
     assert spent.relays == 2, "past the budget, one batch a pass"
 
 
@@ -847,9 +847,9 @@ async def test_each_purge_across_tenants_runs_once_a_pass_after_the_tenants(
         fast_options(sweep_budget=timedelta(0)),
         across={"media": across_recording(calls, "media"), "change_events": events},
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert calls == ["tenant", "media", "change_events"], "one tenant, then each purge once"
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert calls[3:] == ["tenant", "media", "change_events"]
 
 
@@ -872,7 +872,7 @@ async def test_a_full_purge_across_tenants_runs_again_while_the_budget_lasts(
             "other backlog": across_recording(calls, "other backlog", (3, 0)),
         },
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert calls == [
         "backlog",
         "drained",
@@ -890,8 +890,8 @@ async def test_a_full_purge_across_tenants_runs_again_while_the_budget_lasts(
         fast_options(purge_batch=2, sweep_budget=timedelta(0)),
         across={"backlog": across_recording(spent, "backlog", (2,))},
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
+    await loop._sweep_once()
     assert spent == ["backlog", "backlog"], "past the budget, one batch a pass"
 
 
@@ -917,7 +917,7 @@ async def test_a_purge_across_tenants_with_a_batch_of_its_own_is_full_at_it(
         liveness=container.infra.get_cache(CacheScope.WORKER_LIVENESS),
         options=fast_options(purge_batch=2),
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert calls == ["media", "rows", "media", "media"]
 
 
@@ -937,7 +937,7 @@ async def test_a_failing_purge_across_tenants_stops_no_other_step(tmp_path: Path
         outbox,
         across={"failing": failing, "after": across_recording(calls, "after")},
     )
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert calls == ["after"]
     assert outbox.purges == 1, "the outbox purge still ran"
 
@@ -990,7 +990,7 @@ async def test_a_living_tenant_costs_the_purges_nothing(
                 return call
 
             monkeypatch.setattr(namespace, name, counted())
-    await build_loop(container)._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await build_loop(container)._sweep_once()
     per_tenant = [c for c in calls if c.endswith((".purge_tenant", ".read_every_file"))]
     assert per_tenant == [], "no living tenant is purged in its own right"
     assert len(calls) == len(set(calls)), f"each purge once a pass: {calls}"
@@ -1097,8 +1097,8 @@ async def test_a_pass_purges_every_row_past_its_retention_and_keeps_what_lives(
         """Each row the pass must take, as storage reads it: None once gone."""
         # The memory storage's own tables, for the two rows no read names by
         # id: an ended membership, and a ticket.
-        memberships = memory._memberships.values()  # pyright: ignore[reportPrivateUsage]
-        tickets = memory._socket_tickets.values()  # pyright: ignore[reportPrivateUsage]
+        memberships = memory._memberships.values()
+        tickets = memory._socket_tickets.values()
         found = {
             "removed user": await tenancy_rows.read_user(org, bob.id),
             "ended membership": next((m for _, m in memberships if m.user_id == bob.id), None),
@@ -1118,7 +1118,7 @@ async def test_a_pass_purges_every_row_past_its_retention_and_keeps_what_lives(
     assert await buckets.exists(org, Buckets.USER_FILE_UPLOADS, deleted.key)
 
     move_on(container, monkeypatch, LATER)
-    await build_loop(container)._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await build_loop(container)._sweep_once()
 
     assert await past_their_retention() == {}
     assert not await buckets.exists(org, Buckets.USER_FILE_UPLOADS, deleted.key)

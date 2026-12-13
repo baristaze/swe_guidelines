@@ -21,7 +21,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -203,7 +203,7 @@ def serve(port: int, log: Path, overrides: Mapping[str, str]) -> Served:
 
 
 @contextmanager
-def serving(port: int, log: Path, overrides: Mapping[str, str]) -> Iterator[Served]:
+def serving(port: int, log: Path, overrides: Mapping[str, str]) -> Generator[Served]:
     """A served process for the length of a `with`, stopped on every way out
     of it: a failing test, a fixture that raises after the yield, an
     interrupt. Two of these run at once, and a leaked one holds a port."""
