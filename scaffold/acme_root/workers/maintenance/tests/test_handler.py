@@ -52,7 +52,7 @@ def test_every_kind_is_asked_for_by_a_permission_as_wide_as_its_handler(tmp_path
     them, and whoever may ask for a kind may make every call its handler
     makes: the authorization at enqueue covers the whole run."""
     loop = build_loop(build_container(tmp_path))
-    handlers = loop._handlers  # pyright: ignore[reportPrivateUsage] (the worker's own table)
+    handlers = loop._handlers
     assert set(handlers) == {kind.name for kind in KINDS}
     assert set(WorkKind) <= set(handlers)
     for kind in KINDS:

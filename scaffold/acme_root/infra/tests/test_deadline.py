@@ -8,7 +8,7 @@ process opens, whose timeout and retries would have it wait far longer."""
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any
@@ -134,7 +134,7 @@ class HangingSession:
 
     def client(self, service: str, **kwargs: Any) -> Any:
         @asynccontextmanager
-        async def open_client() -> AsyncIterator[Any]:
+        async def open_client() -> AsyncGenerator[Any]:
             yield self._client
 
         return open_client()

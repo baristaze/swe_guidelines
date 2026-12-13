@@ -1,6 +1,6 @@
 import logging
 import secrets
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime
 from uuid import UUID
@@ -649,7 +649,7 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
 
 
 @contextmanager
-def _device_answers() -> Iterator[None]:
+def _device_answers() -> Generator[None]:
     """A device sign-in's provider answers, at either project, as the
     manager's: not yet, too often, refused, or unavailable. A device code
     another project issued is unknown to this one, and refused."""

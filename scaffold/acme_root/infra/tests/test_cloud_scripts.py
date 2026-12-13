@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -31,7 +32,7 @@ PRODUCTION = ENVIRONMENTS["environments"]["production"]
 # scaffold ships them: placeholders, which a deployment fills with its own
 # names. A test of what a run does on them builds them into a tree of its own
 # (`_shipped_tree`), since the repository's own files may already be filled.
-SHIPPED = {
+SHIPPED: dict[str, Any] = {
     **ENVIRONMENTS,
     "domain": "acme.example",
     "github_repository": "acme-org/acme",

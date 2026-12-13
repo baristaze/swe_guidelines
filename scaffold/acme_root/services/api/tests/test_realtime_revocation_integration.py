@@ -9,7 +9,7 @@ import asyncio
 import json
 import socket
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,7 +88,7 @@ class TwoProcesses:
 @asynccontextmanager
 async def serving(
     tmp_path: Path, revoker_bus: str = "valkey", **server_settings: object
-) -> AsyncIterator[TwoProcesses]:
+) -> AsyncGenerator[TwoProcesses]:
     """Process B serves the socket on a real port; process A is the one that
     revokes. Each has its own listener on the bus, as two replicas do, unless
     A is given the memory bus, which no other process hears."""
@@ -257,7 +257,7 @@ async def test_the_pong_carries_the_head_heard_on_the_bus(tmp_path: Path) -> Non
             reads.append(1)
             return await read(ctx)
 
-        events.get_head = counted  # type: ignore[method-assign]
+        events.get_head = counted
         headers = await headers_of(processes, processes.email, org)
         ticket = await ticket_for(address, headers)
         async with websockets.connect(f"ws://{address}/v1/realtime?ticket={ticket}") as ws:
@@ -270,8 +270,8 @@ async def test_the_pong_carries_the_head_heard_on_the_bus(tmp_path: Path) -> Non
             hint = await next_of(ws, "change_event")
             await ws.send(json.dumps({"op": "ping"}))
             pong = await next_of(ws, "pong")
-    seq = hint["payload"]["seq"]  # type: ignore[index]
-    assert seq == hello["seq"] + 1  # type: ignore[operator]
+    seq = hint["payload"]["seq"]  # ty: ignore[not-subscriptable]
+    assert seq == hello["seq"] + 1  # ty: ignore[unsupported-operator]
     assert pong["seq"] == seq
     assert reads == [1], "the pong read the head it had heard"
 
@@ -298,4 +298,4 @@ async def test_a_hint_b_never_heard_shows_once_the_head_is_too_old(tmp_path: Pat
             await ws.send(json.dumps({"op": "ping"}))
             past = await next_of(ws, "pong")
     assert within["seq"] == hello["seq"]
-    assert past["seq"] == hello["seq"] + 1  # type: ignore[operator]
+    assert past["seq"] == hello["seq"] + 1  # ty: ignore[unsupported-operator]

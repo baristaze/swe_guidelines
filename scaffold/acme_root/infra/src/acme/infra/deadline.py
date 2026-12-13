@@ -10,7 +10,7 @@ It is an instant, not a duration, so calls made one after another share
 what is left instead of each starting a budget of its own."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 
@@ -46,7 +46,7 @@ def seconds_left(deadline: datetime | None) -> float | None:
 @asynccontextmanager
 async def bounded(
     deadline: datetime | None, refused: Callable[[str], Exception]
-) -> AsyncIterator[None]:
+) -> AsyncGenerator[None]:
     """Runs the block by the deadline at most. A block that starts with no
     time left does not start. A block still waiting at the deadline, on an
     attempt, on the wait between two, or on a wait the provider asked for, is

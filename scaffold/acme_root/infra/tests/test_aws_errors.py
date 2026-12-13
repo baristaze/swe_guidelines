@@ -1,6 +1,6 @@
 """The hosted impls never let the driver's error type cross the boundary."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
@@ -65,7 +65,7 @@ class FakeSession:
 
     def client(self, *args: Any, **kwargs: Any) -> Any:
         @asynccontextmanager
-        async def open_client() -> AsyncIterator[Any]:
+        async def open_client() -> AsyncGenerator[Any]:
             yield FailingClient(self._failure)
 
         return open_client()
@@ -73,7 +73,7 @@ class FakeSession:
 
 async def buckets(failure: BaseException | str) -> BucketsS3Impl:
     impl = BucketsS3Impl(
-        FakeSession(client_error(failure) if isinstance(failure, str) else failure),  # type: ignore[arg-type]
+        FakeSession(client_error(failure) if isinstance(failure, str) else failure),  # ty: ignore[invalid-argument-type]
         endpoint_url=None,
         region="us-east-1",
         bucket_prefix="acme-local",
@@ -85,7 +85,7 @@ async def buckets(failure: BaseException | str) -> BucketsS3Impl:
 
 async def secrets(failure: BaseException | str) -> SecretsAwsImpl:
     impl = SecretsAwsImpl(
-        FakeSession(client_error(failure) if isinstance(failure, str) else failure),  # type: ignore[arg-type]
+        FakeSession(client_error(failure) if isinstance(failure, str) else failure),  # ty: ignore[invalid-argument-type]
         region="us-east-1",
         name_prefix="acme/",
         timeout=timedelta(seconds=1),
@@ -96,7 +96,7 @@ async def secrets(failure: BaseException | str) -> SecretsAwsImpl:
 
 async def queues(failure: BaseException) -> QueueSqsImpl:
     impl = QueueSqsImpl(
-        FakeSession(failure),  # type: ignore[arg-type]
+        FakeSession(failure),  # ty: ignore[invalid-argument-type]
         endpoint_url=None,
         region="us-east-1",
         queue_prefix="acme-",

@@ -38,7 +38,7 @@ def infra(tmp_path: Path) -> InfraLocalImpl:
 
 @pytest.fixture
 def members() -> Members:
-    return Members()  # pyright: ignore[reportAbstractUsage] (a partial double)
+    return Members()  # ty: ignore[abstract-class-instantiation] (a partial double)
 
 
 @pytest.fixture

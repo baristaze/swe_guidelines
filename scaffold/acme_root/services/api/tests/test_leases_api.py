@@ -160,9 +160,8 @@ async def test_a_kinds_check_refuses_an_ask_and_the_route_answers_it(
     registers none, and takes the member's ask as before."""
 
     def with_the_check(*args: Any, **kwargs: Any) -> LeasesManagerImpl:
-        return LeasesManagerImpl(
-            *args, **{**kwargs, "asks": {LeasableResourceKind.NOOP: OwnersAlone()}}
-        )
+        kwargs["asks"] = {LeasableResourceKind.NOOP: OwnersAlone()}
+        return LeasesManagerImpl(*args, **kwargs)
 
     monkeypatch.setattr(root, "LeasesManagerImpl", with_the_check)
     checked = build_container(tmp_path / "checked")

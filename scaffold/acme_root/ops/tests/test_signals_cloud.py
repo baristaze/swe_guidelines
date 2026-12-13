@@ -122,7 +122,7 @@ class FakeSentry:
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
-        self.events = [
+        self.events: list[dict[str, Any]] = [
             {"id": "e1", "tags": {"request_id": RID, "environment": "staging"}},
             {"id": "e2", "tags": {"request_id": RID, "environment": "production"}},
         ]
@@ -168,8 +168,8 @@ def reader(session: FakeSession, *, environment: str = "staging") -> SignalsClou
         now=lambda: NOW,
         sleep=sleep,
     )
-    impl.slept = slept  # type: ignore[attr-defined]
-    impl.sentry = sentry  # type: ignore[attr-defined]
+    impl.slept = slept  # ty: ignore[missing-attribute]
+    impl.sentry = sentry  # ty: ignore[missing-attribute]
     return impl
 
 
@@ -190,7 +190,7 @@ async def test_log_lines_run_an_insights_query_and_poll_it_to_completion() -> No
         "get_query_results",
         "get_query_results",
     ]
-    assert impl.slept == [1.0]  # type: ignore[attr-defined]
+    assert impl.slept == [1.0]  # ty: ignore[missing-attribute]
 
 
 async def test_the_metric_delta_sums_every_series_of_the_environment() -> None:
@@ -251,7 +251,7 @@ async def test_the_error_event_reads_the_products_project_for_this_environment()
         "99",
         "boom",
     )
-    assert impl.sentry.queries() == [f"environment:staging request_id:{RID}"]  # type: ignore[attr-defined]
+    assert impl.sentry.queries() == [f"environment:staging request_id:{RID}"]  # ty: ignore[missing-attribute]
     assert (
         "errors: Sentry https://sentry.example.test org ajax project acme "
         "by environment staging and tag request_id"
@@ -265,10 +265,10 @@ async def test_a_run_in_one_environment_never_reads_anothers_events() -> None:
     impl = reader(FakeSession(), environment="production")
     found = await impl.error_event(RID)
     assert found is not None and found.event_id == "e2"
-    assert all("environment:production" in query for query in impl.sentry.queries())  # type: ignore[attr-defined]
+    assert all("environment:production" in query for query in impl.sentry.queries())  # ty: ignore[missing-attribute]
     assert all(
         request.url.params["environment"] == "production"
-        for request in impl.sentry.requests  # type: ignore[attr-defined]
+        for request in impl.sentry.requests  # ty: ignore[missing-attribute]
         if request.url.path == "/api/0/issues/99/events/"
     )
 
@@ -278,7 +278,7 @@ async def test_an_event_of_another_environment_is_not_the_answer() -> None:
     the tracker hands back every event of it; the one whose environment is not
     this one is passed over even though its request id is the id asked for."""
     impl = reader(FakeSession())
-    impl.sentry.events = [  # type: ignore[attr-defined]
+    impl.sentry.events = [  # ty: ignore[missing-attribute]
         {"id": "other", "tags": {"request_id": "another-id", "environment": "staging"}},
         {"id": "e2", "tags": {"request_id": RID, "environment": "production"}},
     ]
@@ -290,13 +290,13 @@ async def test_a_request_that_left_no_error_event_answers_none() -> None:
     issues. That second query names no sort, since Sentry answers 400 to the
     key GlitchTip takes, and a 400 there is a read that raises."""
     impl = reader(FakeSession())
-    impl.sentry.events = []  # type: ignore[attr-defined]
+    impl.sentry.events = []  # ty: ignore[missing-attribute]
     assert await impl.error_event(RID) is None
-    assert impl.sentry.queries() == [  # type: ignore[attr-defined]
+    assert impl.sentry.queries() == [  # ty: ignore[missing-attribute]
         f"environment:staging request_id:{RID}",
         "environment:staging",
     ]
-    assert not [request for request in impl.sentry.requests if "sort" in request.url.params]  # type: ignore[attr-defined]
+    assert not [request for request in impl.sentry.requests if "sort" in request.url.params]  # ty: ignore[missing-attribute]
 
 
 async def test_an_environment_naming_no_tracker_reads_every_other_leg() -> None:

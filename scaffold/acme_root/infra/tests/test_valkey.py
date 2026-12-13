@@ -82,7 +82,7 @@ class ScriptOnlyConnection:
 
 async def test_increment_is_one_script_call() -> None:
     connection = ScriptOnlyConnection()
-    cache = CacheValkeyImpl(connection, CacheScope.RATE_LIMIT)  # type: ignore[arg-type]
+    cache = CacheValkeyImpl(connection, CacheScope.RATE_LIMIT)  # ty: ignore[invalid-argument-type]
     org = new_id()
     assert await cache.increment(org, "login", timedelta(seconds=30)) == (
         1,

@@ -5,7 +5,7 @@ their own timer, and a refused ticket that stops."""
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
@@ -194,7 +194,7 @@ async def collect(channel: Channel, count: int) -> list[int]:
 
 def connect_to(sockets: list[SocketLike], urls: list[str]) -> Connect:
     @asynccontextmanager
-    async def connect(url: str, headers: dict[str, str]) -> AsyncIterator[SocketLike]:
+    async def connect(url: str, headers: dict[str, str]) -> AsyncGenerator[SocketLike]:
         urls.append(url)
         assert headers == {"X-App": "cli", "X-App-Version": "cli@test"}
         yield sockets.pop(0)

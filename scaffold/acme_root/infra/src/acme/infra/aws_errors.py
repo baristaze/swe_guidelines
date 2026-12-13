@@ -6,7 +6,7 @@ not answer in time is `BackendUnreachable`, and any other driver error is
 `BackendFailed` under the driver's error class."""
 
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Generator
 
 from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
@@ -24,7 +24,7 @@ def error_code(error: ClientError) -> str:
 
 
 @contextlib.contextmanager
-def translated(backend: str, operation: str) -> Iterator[None]:
+def translated(backend: str, operation: str) -> Generator[None]:
     """Turns any driver error that escapes the block into an infra exception.
     A block that maps a code to its own shape (a NotFound) does so inside."""
     try:

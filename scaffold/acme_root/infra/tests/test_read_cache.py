@@ -2,7 +2,7 @@
 compose stack's, through the configured infra root a process builds."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -61,7 +61,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 
 @asynccontextmanager
-async def valkey_cache() -> AsyncIterator[CacheInterface]:
+async def valkey_cache() -> AsyncGenerator[CacheInterface]:
     settings = InfraSettings.model_validate(
         {
             "environment": "local",

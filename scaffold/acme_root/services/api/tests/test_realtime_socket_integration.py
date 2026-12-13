@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,7 +52,7 @@ class Serving:
 
 
 @asynccontextmanager
-async def serving(container: AppContainer) -> AsyncIterator[Serving]:
+async def serving(container: AppContainer) -> AsyncGenerator[Serving]:
     """The container on a real port, with one org seeded. A test that needs a
     bound of its own builds the container and opens this itself; the fixture
     below is the same thing over the plain test container."""

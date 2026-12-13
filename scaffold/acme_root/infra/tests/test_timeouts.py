@@ -5,7 +5,7 @@ names a timeout (or the AWS configuration that carries one) at the call
 site. The cases below then build each client and read the timeout back."""
 
 import ast
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -154,8 +154,8 @@ async def test_every_aws_client_is_opened_with_the_timeout() -> None:
 
 def test_the_trace_exporter_is_bounded_by_the_timeout() -> None:
     exporter = span_exporter("http://127.0.0.1:1/", timedelta(seconds=3))
-    assert exporter._timeout == 3.0  # pyright: ignore[reportPrivateUsage] (read back, not set)
-    assert exporter._endpoint == "http://127.0.0.1:1/v1/traces"  # pyright: ignore[reportPrivateUsage]
+    assert exporter._timeout == 3.0
+    assert exporter._endpoint == "http://127.0.0.1:1/v1/traces"
 
 
 class RecordingSqs:
@@ -178,7 +178,7 @@ class RecordingSession:
 
     def client(self, service: str, **kwargs: Any) -> Any:
         @asynccontextmanager
-        async def open_client() -> AsyncIterator[Any]:
+        async def open_client() -> AsyncGenerator[Any]:
             yield self._sqs
 
         return open_client()
@@ -193,7 +193,7 @@ async def test_the_sqs_long_poll_stays_below_the_read_timeout(timeout_seconds: f
     timeout = timedelta(seconds=timeout_seconds)
     sqs = RecordingSqs()
     queue = QueueSqsImpl(
-        RecordingSession(sqs),  # type: ignore[arg-type]
+        RecordingSession(sqs),  # ty: ignore[invalid-argument-type]
         endpoint_url=None,
         region="r",
         queue_prefix="t-",

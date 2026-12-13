@@ -118,7 +118,8 @@ async def test_the_settings_key_is_the_exchanges_secret_and_the_management_calls
 
     class OverTheFake(httpx.AsyncClient):
         def __init__(self, **options: Any) -> None:
-            super().__init__(**{**options, "transport": httpx.MockTransport(answer)})
+            options["transport"] = httpx.MockTransport(answer)
+            super().__init__(**options)
 
     monkeypatch.setattr(workos.httpx, "AsyncClient", OverTheFake)
     root = IntegrationsConfiguredImpl(

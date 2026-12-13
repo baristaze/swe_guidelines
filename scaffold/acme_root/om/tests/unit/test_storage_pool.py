@@ -5,7 +5,7 @@ reserve: an engine of its own, which only a holder's call is handed, and only
 when the pool has no connection to give."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
@@ -199,7 +199,7 @@ class HangingEngine:
     """An engine whose connect never returns: a pool with nothing to give."""
 
     @asynccontextmanager
-    async def connect(self) -> AsyncIterator[None]:
+    async def connect(self) -> AsyncGenerator[None]:
         await asyncio.Event().wait()
         yield None
 

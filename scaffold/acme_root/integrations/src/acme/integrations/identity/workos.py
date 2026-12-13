@@ -60,7 +60,7 @@ import binascii
 import json
 import logging
 import math
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any, Literal, NoReturn
@@ -307,7 +307,7 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface, OperatorIdentityProv
     @asynccontextmanager
     async def _within(
         self, deadline: datetime | None, doing: str
-    ) -> AsyncIterator[AsyncWorkOSClient]:
+    ) -> AsyncGenerator[AsyncWorkOSClient]:
         """The SDK client one call goes through. With no deadline, the
         process's own. Under a request's deadline, one over the process's
         HTTP client whose every attempt keeps to it (`DeadlineBackend`), and

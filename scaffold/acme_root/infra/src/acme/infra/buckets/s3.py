@@ -1,3 +1,4 @@
+import builtins
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -141,7 +142,7 @@ class BucketsS3Impl(BucketsInterface):
 
     async def list(
         self, org_id: UUID, bucket: Buckets, prefix: str, limit: int, after: str | None = None
-    ) -> list[str]:
+    ) -> builtins.list[str]:
         """The store lists in UTF-8 byte order and stops at `MaxKeys`, at most
         a thousand a call; a larger `limit` continues within itself."""
         tenant_prefix = f"{org_id}/"
@@ -242,7 +243,7 @@ class BucketsS3Impl(BucketsInterface):
 
     async def _held(
         self, org_id: UUID, bucket: Buckets, key: str, upload_id: str, limit: int, operation: str
-    ) -> list[dict[str, Any]]:
+    ) -> builtins.list[dict[str, Any]]:
         """The store's parts of the upload, with the entity tags a complete
         names, a page of a thousand at a time up to `limit`."""
         limit = min(limit, MAX_PARTS)
@@ -278,7 +279,7 @@ class BucketsS3Impl(BucketsInterface):
         limit: int,
         *,
         deadline: datetime | None = None,
-    ) -> list[UploadPart]:
+    ) -> builtins.list[UploadPart]:
         async with bounded(deadline, unreachable("s3", "list_parts")):
             held = await self._held(org_id, bucket, key, upload_id, limit, "list_parts")
         return [UploadPart(number=p["PartNumber"], size_bytes=p["Size"]) for p in held]

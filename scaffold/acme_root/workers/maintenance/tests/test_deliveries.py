@@ -35,12 +35,10 @@ def consumer_of(
     """The worker's own consumer, with a long poll that answers at once, and
     the jitter handed in when a test asserts the waits."""
     built = build_consumer(container)
-    options = built._options  # pyright: ignore[reportPrivateUsage]
-    built._options = options.model_copy(  # pyright: ignore[reportPrivateUsage]
-        update={"wait": timedelta(0)}
-    )
+    options = built._options
+    built._options = options.model_copy(update={"wait": timedelta(0)})
     if jitter is not None:
-        built._jitter = jitter  # pyright: ignore[reportPrivateUsage]
+        built._jitter = jitter
     return built
 
 

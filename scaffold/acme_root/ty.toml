@@ -1,0 +1,37 @@
+# The type check, `make typecheck`: ty over every distribution and the
+# scripts, with its rules at their defaults. A warning fails it too, so a
+# `# ty: ignore[<rule>]` that hides nothing fails it.
+
+[environment]
+python-version = "3.14"
+python = ".venv"
+# The tests' own helpers, imported as top-level modules.
+extra-paths = ["infra/tests", "services/api/tests", "apps/cli/tests", "ops/tests", "ops/audit"]
+
+[src]
+include = [
+    "libs/timing/src",
+    "libs/timing/tests",
+    "om/src",
+    "om/tests",
+    "om/migrations",
+    "infra/src",
+    "infra/tests",
+    "integrations/src",
+    "integrations/tests",
+    "services/api/src",
+    "services/api/tests",
+    "workers/maintenance/src",
+    "workers/maintenance/tests",
+    "clients/python/src",
+    "clients/python/tests",
+    "apps/cli/src",
+    "apps/cli/tests",
+    "ops/src",
+    "ops/tests",
+    "ops/audit",
+    "scripts",
+]
+# The probes hold an error each, which infra/tests/test_type_check.py
+# holds the check to refusing.
+exclude = ["**/node_modules", "**/.venv", "**/__pycache__", "infra/tests/type_probes"]

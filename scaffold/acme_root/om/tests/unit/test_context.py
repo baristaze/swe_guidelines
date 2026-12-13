@@ -88,7 +88,7 @@ def test_every_stage_is_a_request_context_and_only_admin_is_an_identity() -> Non
 def test_a_stage_is_immutable() -> None:
     rctx = request()
     with pytest.raises(ValidationError, match="frozen"):
-        rctx.request_id = new_id()  # pyright: ignore[reportAttributeAccessIssue]
+        rctx.request_id = new_id()  # ty: ignore[invalid-assignment]
 
 
 # The transitions: each produces its stage and refuses what it must.

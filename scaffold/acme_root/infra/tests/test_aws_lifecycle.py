@@ -2,7 +2,7 @@
 call, and closes it at close(); nothing opens a client per call, and a call
 before start() is a defect, not a silent connection."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
@@ -34,7 +34,7 @@ class CountingSession:
 
     def client(self, service: str, **kwargs: Any) -> Any:
         @asynccontextmanager
-        async def open_client() -> AsyncIterator[Any]:
+        async def open_client() -> AsyncGenerator[Any]:
             self.opened += 1
             try:
                 yield IdleClient()
@@ -47,9 +47,9 @@ class CountingSession:
 def impls(session: CountingSession) -> list[Any]:
     timeout = timedelta(seconds=1)
     return [
-        QueueSqsImpl(session, endpoint_url=None, region="r", queue_prefix="t-", timeout=timeout),  # type: ignore[arg-type]
-        BucketsS3Impl(session, endpoint_url=None, region="r", bucket_prefix="t", timeout=timeout),  # type: ignore[arg-type]
-        SecretsAwsImpl(session, region="r", name_prefix="t/", timeout=timeout),  # type: ignore[arg-type]
+        QueueSqsImpl(session, endpoint_url=None, region="r", queue_prefix="t-", timeout=timeout),  # ty: ignore[invalid-argument-type]
+        BucketsS3Impl(session, endpoint_url=None, region="r", bucket_prefix="t", timeout=timeout),  # ty: ignore[invalid-argument-type]
+        SecretsAwsImpl(session, region="r", name_prefix="t/", timeout=timeout),  # ty: ignore[invalid-argument-type]
     ]
 
 

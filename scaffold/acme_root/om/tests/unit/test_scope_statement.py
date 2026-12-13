@@ -43,9 +43,9 @@ def test_the_system_scope_is_spelled_like_any_other() -> None:
 
 def test_a_value_that_is_not_a_uuid_never_reaches_the_statement() -> None:
     with pytest.raises(TypeError):
-        scope_statement("00000000-0000-0000-0000-000000000000", None, None)  # type: ignore[arg-type]
+        scope_statement("00000000-0000-0000-0000-000000000000", None, None)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
-        scope_statement(uuid4(), "'; DROP TABLE core.orgs; --", None)  # type: ignore[arg-type]
+        scope_statement(uuid4(), "'; DROP TABLE core.orgs; --", None)  # ty: ignore[invalid-argument-type]
 
 
 def test_a_uuid_whose_text_is_not_canonical_never_reaches_the_statement() -> None:

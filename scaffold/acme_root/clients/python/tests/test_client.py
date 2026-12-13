@@ -44,7 +44,7 @@ USER = {
 
 ME = {"app": "cli", "org": ORG, "user": USER, "role": "owner", "permissions": ["read", "write"]}
 
-FILE = {
+FILE: dict[str, Any] = {
     "id": "0199a4c0-0000-7000-8000-0000000000ee",
     "name": "spec.pdf",
     "extension": "pdf",

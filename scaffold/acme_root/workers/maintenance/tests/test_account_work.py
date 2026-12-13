@@ -92,7 +92,7 @@ async def test_a_deleted_account_leaves_nothing_of_its_person_behind(tmp_path: P
 
     await tenancy.org.delete_account(bob, "bob@example.test")
     ctx, item = await claim_deletion(container)
-    await build_loop(container)._handlers[item.kind].handle(ctx, item)  # pyright: ignore[reportPrivateUsage]
+    await build_loop(container)._handlers[item.kind].handle(ctx, item)
     await container.managers.work.complete(ctx, item)
 
     # The provider's side is gone.
@@ -101,14 +101,14 @@ async def test_a_deleted_account_leaves_nothing_of_its_person_behind(tmp_path: P
     org = await container.storage.get_tenancy_storage().read_org(home.org_id)
     assert org is not None and org.deleted_at is not None
     loop = build_loop(container)
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     assert not await buckets.exists(home.org_id, Buckets.USER_FILE_UPLOADS, note.key)
     media = container.storage.get_media_storage()
     assert await media.read_file(home.org_id, note.id) is None
     orchestrations = container.storage.get_orchestrations_storage()
     assert await orchestrations.read_orchestration(home.org_id, record.id) is None
     # The next pass finds nothing left, and the sweep leaves the org out.
-    await loop._sweep_once()  # pyright: ignore[reportPrivateUsage]
+    await loop._sweep_once()
     service = await tenancy.service_contexts(request())
     assert home.org_id not in {ctx.org_id for ctx in service}
 
@@ -125,7 +125,7 @@ async def test_a_provider_that_is_down_parks_the_work_until_it_answers(tmp_path:
     bob, home = await bob_signs_in(container, ann.org_id)
     await container.managers.tenancy.org.delete_account(bob, "bob@example.test")
     identity_of(container).unavailable_for = 1
-    handlers = build_loop(container)._handlers  # pyright: ignore[reportPrivateUsage]
+    handlers = build_loop(container)._handlers
     ctx, item = await claim_deletion(container)
     with pytest.raises(WorkParked):
         await handlers[item.kind].handle(ctx, item)
@@ -231,7 +231,7 @@ async def test_a_refusal_of_the_call_fails_and_one_that_may_pass_parks(
 
     monkeypatch.setattr(identity_of(container), "delete_user", answer)
     with pytest.raises(outcome) as raised:
-        await build_loop(container)._handlers[item.kind].handle(ctx, item)  # pyright: ignore[reportPrivateUsage]
+        await build_loop(container)._handlers[item.kind].handle(ctx, item)
     assert str(error) in str(raised.value)
     # Either way nothing moved on: the org waits, for the provider or a person.
     org = await container.storage.get_tenancy_storage().read_org(home.org_id)

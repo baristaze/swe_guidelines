@@ -214,7 +214,7 @@ async def test_a_noop_step_is_conditioned_on_the_version_it_read(world: World) -
 async def test_wake_resumes_only_the_records_parked_for_the_reason(world: World) -> None:
     ctx = await world.org()
     orchestrations = world.managers.orchestrations
-    storage = orchestrations._storage  # type: ignore[attr-defined]
+    storage = orchestrations._storage  # ty: ignore[missing-attribute]
     parked = await orchestrations.start(ctx, a_record())
     waiting = parked.model_copy(
         update={"status": OrchestrationStatus.PARKED,
@@ -362,7 +362,7 @@ async def test_the_sweep_purges_settled_records_past_the_retention(world: World)
     orchestrations = world.managers.orchestrations
     old = await orchestrations.start(ctx, a_record())
     ended = await orchestrations.fail(ctx, old, FailReason.DEFECT)
-    storage = orchestrations._storage  # type: ignore[attr-defined]
+    storage = orchestrations._storage  # ty: ignore[missing-attribute]
     aged = ended.model_copy(
         update={"updated_at": utcnow() - timedelta(days=31), "version": ended.version + 1}
     )

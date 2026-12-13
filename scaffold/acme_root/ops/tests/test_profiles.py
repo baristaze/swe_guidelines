@@ -19,7 +19,7 @@ def test_four_profiles_ship_and_grow_from_light_to_stress() -> None:
 
 def test_a_profile_is_frozen() -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
-        LIGHT.concurrency = 99  # type: ignore[misc]
+        LIGHT.concurrency = 99  # ty: ignore[invalid-assignment]
 
 
 def test_an_unknown_profile_is_named_in_the_error() -> None:

@@ -3,7 +3,7 @@ container, routers under /v1, middleware in a fixed order, health routes,
 and the lifespan that starts and closes the container."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -31,7 +31,7 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
     container = container or AppContainer.build(settings)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await container.start()
         try:
             yield

@@ -101,7 +101,7 @@ def manager(
         ChangeEventStoragePostgresImpl(sessions),
         TopicsMemoryImpl(),
     )
-    members = Members()  # pyright: ignore[reportAbstractUsage] (a partial double)
+    members = Members()  # ty: ignore[abstract-class-instantiation] (a partial double)
     flags = FlagsDefaultsImpl()
     return MediaManagerImpl(
         storage, buckets, members, relay, flags, options or MediaOptions()

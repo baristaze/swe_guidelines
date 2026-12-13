@@ -2,7 +2,7 @@
 a describe, never a fetch of the value; a put is a create, and a new version
 only when the store says the secret exists."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
@@ -74,7 +74,7 @@ class FakeSession:
 
     def client(self, *args: Any, **kwargs: Any) -> Any:
         @asynccontextmanager
-        async def open_client() -> AsyncIterator[Any]:
+        async def open_client() -> AsyncGenerator[Any]:
             yield self.recording
 
         return open_client()
@@ -82,7 +82,7 @@ class FakeSession:
 
 async def secrets(client: RecordingClient) -> SecretsAwsImpl:
     impl = SecretsAwsImpl(
-        FakeSession(client),  # type: ignore[arg-type]
+        FakeSession(client),  # ty: ignore[invalid-argument-type]
         region="us-east-1",
         name_prefix="acme/",
         timeout=timedelta(seconds=1),

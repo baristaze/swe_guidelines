@@ -65,7 +65,7 @@ class DockKindImpl(LeasableResourceKindInterface):
 class Shapeless(DockKindImpl):
     """A kind's hooks that forgot the shape of its ask."""
 
-    ASK = None  # type: ignore[assignment]
+    ASK = None  # ty: ignore[invalid-assignment]
 
 
 class CrewWaiterImpl(WaiterInterface):
@@ -271,7 +271,7 @@ async def test_the_lease_build_refuses_a_kind_it_could_not_serve(tmp_path: Path)
             world.managers.outbox,
             LeasesOptions(),
             work=world.managers.work,
-            **{"kinds": {DOCK: DockKindImpl()}, "waiters": {}, **hooks},  # type: ignore[arg-type]
+            **{"kinds": {DOCK: DockKindImpl()}, "waiters": {}, **hooks},  # ty: ignore[invalid-argument-type]
         )
 
     with pytest.raises(ValueError, match="named in snake case, never Dock"):

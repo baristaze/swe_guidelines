@@ -5,6 +5,7 @@ the store by a signed link."""
 
 import asyncio
 from collections.abc import AsyncIterator
+from io import BufferedReader
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -151,7 +152,8 @@ async def chunks(source: Path | bytes, offset: int, size: int) -> AsyncIterator[
         for start in range(offset, offset + size, CHUNK_BYTES):
             yield source[start : min(start + CHUNK_BYTES, offset + size)]
         return
-    file = await asyncio.to_thread(source.open, "rb")
+    # ty reads Path.open through to_thread as all of its overloads at once.
+    file: BufferedReader = await asyncio.to_thread(source.open, "rb")  # ty: ignore[invalid-assignment]
     try:
         await asyncio.to_thread(file.seek, offset)
         left = size

@@ -4,7 +4,7 @@ the provider (the twin issues the code a browser brings back, and the
 callback route exchanges it), and a lease to hold."""
 
 import asyncio
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncGenerator, Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -279,7 +279,7 @@ sized for a crowd behind one address, far past what a test should send."""
 
 
 @asynccontextmanager
-async def client_over(container: AppContainer) -> AsyncIterator[httpx.AsyncClient]:
+async def client_over(container: AppContainer) -> AsyncGenerator[httpx.AsyncClient]:
     """The app over a container a test built with settings of its own, inside
     its lifespan, and a client of it."""
     from acme.services.api.app import create_app

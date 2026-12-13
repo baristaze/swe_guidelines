@@ -14,7 +14,7 @@ credential, so the call marks the pair out until its wait ends. Each call
 reads the mark first: a marked pair parks the item until the mark's retry
 time, with no call made. A call that answers clears the mark."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -51,7 +51,7 @@ class ProviderCalls:
     wait: timedelta = PROVIDER_WAIT
 
     @asynccontextmanager
-    async def calls(self) -> AsyncIterator[None]:
+    async def calls(self) -> AsyncGenerator[None]:
         """The calls inside end as the work should: parked, refused, or raised.
         A pair marked out parks the item before any of them is made."""
         held = await self.outages.current(self.org_id, self.provider, self.credential)
