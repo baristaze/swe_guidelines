@@ -63,11 +63,27 @@ jobs:
     name: integration over the compose stack
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Whether both Docker Hub secrets are set: a step's `if:` cannot read a
+      # secret, so the job hands it this flag and neither value.
+      DOCKERHUB_SIGN_IN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv sync --all-packages
       - run: cp .env.example .env
+      # Docker Hub limits anonymous pulls by the runner's address, which
+      # other repositories share, and a refused pull fails the job. With
+      # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN set, the job pulls as that
+      # account. Without them (a fork's pull request, a repository that sets
+      # none) the step is skipped and the pulls are anonymous. The token is
+      # this step's alone, and the action signs out when the job ends.
+      - name: sign in to Docker Hub, when its secrets are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - run: make infra-up
       - run: make migrate
       - name: every role's ORM metadata matches the migrated schema
@@ -88,12 +104,23 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Whether both Docker Hub secrets are set: a step's `if:` cannot read a
+      # secret, so the job hands it this flag and neither value.
+      DOCKERHUB_SIGN_IN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge base and origin/release, with the history between them.
           fetch-depth: 0
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # As in the integration job: skipped without the secrets.
+      - name: sign in to Docker Hub, when its secrets are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - run: scripts/release_before.sh "$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -109,11 +136,21 @@ jobs:
     # round trip, and the traffic run all read it over `.env`.
     env:
       SEED_EMAIL: ci@example.com
+      # Whether both Docker Hub secrets are set: a step's `if:` cannot read a
+      # secret, so the job hands it this flag and neither value.
+      DOCKERHUB_SIGN_IN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv sync --all-packages
       - run: cp .env.example .env
+      # As in the integration job: skipped without the secrets.
+      - name: sign in to Docker Hub, when its secrets are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       # The data services and the dashboards. `make devx-up` fails when a
       # long-running service is not healthy or GlitchTip's seed fails.
       # The runner is Linux, so the Makefile puts the collector that scrapes
@@ -155,11 +192,23 @@ jobs:
     name: images build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Whether both Docker Hub secrets are set: a step's `if:` cannot read a
+      # secret, so the job hands it this flag and neither value.
+      DOCKERHUB_SIGN_IN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     strategy:
       matrix:
         image: [api, maintenance, portal]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # As in the integration job: skipped without the secrets. It comes
+      # before buildx, whose builder is an image from Docker Hub too.
+      - name: sign in to Docker Hub, when its secrets are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: build ${{ matrix.image }} without pushing
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
