@@ -404,7 +404,33 @@ def test_a_machine_that_does_not_answer_fails_and_says_to_start_it(tmp_path):
     rt = machine(tmp_path, exec_prefix=[str(tmp_path / "no-such-prefix")])
     check = PF.runtime(context(scenario(), rt))
     assert check.status == PF.FAIL and "did not answer" in check.detail
-    assert check.fix is not None and "limactl start swe-benchmark" in check.fix
+    assert check.fix is not None and "limactl start <its name>" in check.fix
+
+
+def test_the_preflight_clones_and_starts_the_run_s_own_machine_and_asks_it(tmp_path):
+    from test_benchmark_runtime import TEMPLATE, calls, machines
+
+    config, log, folder = machines(tmp_path)
+    rt = RT.build("vm", tmp_path / "run", config=config, sandbox=tmp_path / "sandbox")
+    assert isinstance(rt, RT.VmRuntime)
+    assert PF.runtime(context(scenario(), rt)).status == PF.PASS
+    assert calls(log) == [["clone", rt.machine], ["start", rt.machine], ["shell", rt.machine]]
+    rt.teardown()
+    assert calls(log)[-1] == ["delete", rt.machine] and [p.name for p in folder.iterdir()] == [TEMPLATE]
+
+
+def test_a_run_with_no_template_to_clone_fails_the_preflight_and_deletes_nothing(tmp_path):
+    from test_benchmark_runtime import calls, machines
+
+    config, log, folder = machines(tmp_path)
+    (folder / "template").rmdir()
+    rt = RT.build("vm", tmp_path / "run", config=config, sandbox=tmp_path / "sandbox")
+    assert isinstance(rt, RT.VmRuntime)
+    check = PF.runtime(context(scenario(), rt))
+    assert check.status == PF.FAIL and "could not be cloned" in check.detail
+    assert check.fix is not None and "the template" in check.fix
+    rt.teardown()
+    assert calls(log) == [["clone", rt.machine]]
 
 
 def test_a_machine_whose_check_fails_fails(tmp_path):

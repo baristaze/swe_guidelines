@@ -316,6 +316,14 @@ def refused(provider: P.Provider, variable: str, answered: int | str) -> tuple[s
     return f"{P.name(provider)}'s model list gave {variable} {answered}", f"check that this machine reaches {host}"
 
 
+# What mends a machine of the run's own: the run made it a moment ago,
+# from its template, so what is wrong in it is wrong in the template.
+TEMPLATE = (
+    "the run's machine is a clone the run made, so its template holds this: make the template again, "
+    "as `benchmark/README.md` (The vm runtime) says"
+)
+
+
 def prefix_of(rt: RT.BaseRuntime) -> str:
     """How the fix of a check on another machine names the prefix."""
     return shlex.join(rt.vm.exec_prefix) if isinstance(rt, RT.VmRuntime) else ""
@@ -564,19 +572,40 @@ def judge_keys(ctx: Context) -> Check:
 
 
 def runtime(ctx: Context) -> Check:
-    """The runtime is up: the other machine answers and passes its check, or the engine answers and has the image."""
+    """The runtime is up: the other machine answers and passes its check, or the engine answers and has the image.
+
+    A machine of the run's own is cloned and started here, as the image
+    is built here: the checks after this one ask it. The run that follows
+    a rehearsal's preflight asks it too, then gives each repeat a clone
+    of its own, and the runtime's teardown deletes the one still held.
+    """
     scn, rt = ctx.scenario, ctx.runtime
     if scn.kind == "qa":
         return Check("runtime", SKIP, "a qa subject runs no command: the harness asks the model itself")
     if isinstance(rt, RT.VmRuntime):
         prefix = prefix_of(rt)
+        own = bool(rt.vm.clone)
+        try:
+            down = rt.boot()
+        except ValueError as exc:
+            return Check("runtime", FAIL, str(exc), "give the runtime config what it lacks")
+        if down is not None:
+            return Check(
+                "runtime",
+                FAIL,
+                down[1],
+                "check that the template the runtime config's clone names is there and stopped; for the Lima machine, "
+                "`limactl list`, and `benchmark/README.md` (The vm runtime) says how to make it",
+            )
         answer = ask(rt, ["true"], min(PROBE_TIMEOUT_S, rt.vm.helper_timeout_s))
         if not answer.ok:
             return Check(
                 "runtime",
                 FAIL,
                 f"the other machine did not answer `{prefix} true` ({answer.why()})",
-                "start the machine the runtime config's exec_prefix reaches; for the Lima machine, `limactl start swe-benchmark`",
+                f"find why `{prefix} true` fails on the machine the run cloned and started"
+                if own
+                else "start the machine the runtime config's exec_prefix reaches; for a Lima machine, `limactl start <its name>`",
             )
         if rt.vm.check:
             answer = ask(rt, list(rt.vm.check), rt.vm.helper_timeout_s)
@@ -586,8 +615,10 @@ def runtime(ctx: Context) -> Check:
                     FAIL,
                     f"the machine's check fails there, `{shlex.join(rt.vm.check)}` ({answer.why()}), "
                     "so no repeat would run its subject",
-                    "restore what the check holds. The Lima machine's check compares its firewall with the listing saved when "
-                    "it loaded, and a restart loads it again: `limactl stop swe-benchmark`, then `limactl start swe-benchmark`",
+                    TEMPLATE
+                    if own
+                    else "restore what the check holds. A Lima machine's check compares its firewall with the listing saved when "
+                    "it loaded, and a restart loads it again: `limactl stop <its name>`, then `limactl start <its name>`",
                 )
         return Check(
             "runtime", PASS, "the other machine answers through its prefix" + (", and its check passes" if rt.vm.check else "")
@@ -652,7 +683,9 @@ def workspace(ctx: Context) -> Check:
             "workspace",
             FAIL,
             f"another run holds the machine: {base}/.lock is there" + (f" and names {holder}" if holder else ""),
-            f"wait for that run to end. If no run is using the machine, a run that died left the lock: "
+            TEMPLATE
+            if rt.vm.clone
+            else f"wait for that run to end. If no run is using the machine, a run that died left the lock: "
             f"`{prefix} rm -rf -- {base}/.lock`",
             {"entries": entries},
         )
@@ -677,7 +710,7 @@ def workspace(ctx: Context) -> Check:
             clear = shlex.join([*rt.vm.exec_prefix, "sh", "-c", CLEAR_DOCKER])
             fixes.append(f"no run holds the machine, so clear its Docker: `{clear}`")
     if problems:
-        return Check("workspace", FAIL, "; ".join(problems), "; ".join(fixes), facts)
+        return Check("workspace", FAIL, "; ".join(problems), TEMPLATE if rt.vm.clone else "; ".join(fixes), facts)
     return Check(
         "workspace", PASS, f"{base} there holds nothing, and the machine's Docker holds no container and no volume", facts=facts
     )
@@ -766,9 +799,10 @@ def tools(ctx: Context) -> Check:
     if problems:
         if isinstance(rt, RT.VmRuntime):
             fix = (
-                "the machine lacks a tool its template installs, or carries another version: make it again from this "
-                "checkout's template (`limactl delete swe-benchmark`, then "
-                "`limactl create --name swe-benchmark benchmark/runtime/lima/benchmark.yaml`)"
+                "the machine lacks a tool its template installs, or carries another version: make the template "
+                "machine again from this checkout's template (`limactl delete swe-benchmark-template`, then "
+                "`limactl create --name swe-benchmark-template benchmark/runtime/lima/benchmark.yaml`, "
+                "started once and stopped)"
             )
         elif isinstance(rt, RT.ContainerRuntime):
             fix = "build the image again from this checkout's Dockerfile: pass --build"
