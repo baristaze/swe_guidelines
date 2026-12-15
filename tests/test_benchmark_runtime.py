@@ -1232,7 +1232,7 @@ def test_every_repeat_of_a_vm_run_gets_a_clone_of_its_own_deleted_when_the_repea
         names.append(rt.machine)
         with CliStream(tmp_path / f"cli-{index}.jsonl") as stream:
             assert rt.run(["true"], tmp_path, {"PATH": "/usr/bin:/bin"}, stream).ok
-        assert sorted(p.name for p in folder.iterdir()) == sorted([TEMPLATE, rt.machine])  # one clone at a time
+        assert {p.name for p in folder.iterdir()} == {TEMPLATE, rt.machine}  # one clone at a time
         assert rt.end_repeat() == []
         assert calls(log)[-1] == ["delete", names[-1]] and [p.name for p in folder.iterdir()] == [TEMPLATE]
     rt.teardown()
