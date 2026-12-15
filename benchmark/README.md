@@ -67,8 +67,8 @@ Exit status of `run.py`: 0 done; 2 refused before anything was made or
 spent (a flag, a runtime config, a scenario that does not load, a group
 the scenario does not declare, a source with nothing to do or already
 continued); 3 `--strict` found a judge or the subject without a key, or
-a judge that answered nothing; 4 the image build failed, and no subject
-ran; 5 the record missed its schema; 6 a subject failed in some repeat,
+a judge that answered nothing; 4 the image build failed, or the run's
+own machine could not be cloned or started, and no subject ran; 5 the record missed its schema; 6 a subject failed in some repeat,
 or a phase ended the run early; 7 the scenario does not list the
 runtime; 8 a preflight check failed; 9 a rehearsal ended `capped` or
 `incomplete`; 10 a repeat is marked, since its subject named
@@ -179,8 +179,18 @@ So `create-full-system` lists `vm` alone. `explain-tenancy` and
 ```bash
 limactl create --name swe-benchmark benchmark/runtime/lima/benchmark.yaml
 limactl start swe-benchmark
+limactl stop swe-benchmark
 uv run benchmark/run.py --scenario create-full-system --runtime-config benchmark/runtime/lima/runtime-config.yaml
 ```
+
+The first three commands make the template, once. It stays stopped,
+and no run works in it. Every run starts on a machine of its own: the
+harness clones the template, starts the clone, runs in it, and deletes
+it when the run ends, whether the subject failed or the run was
+stopped. So a run starts on what the template holds and nothing an
+earlier run left: no container, volume, or network, no process, and no
+file. The clone is named `swe-benchmark-run-` and eight hex digits. The
+harness deletes that machine alone, never the template.
 
 The machine is Ubuntu with Docker, Claude Code, and the tools a
 scaffolded tree needs, most at pinned versions. Nothing of this machine
@@ -188,12 +198,21 @@ is in it. A firewall refuses every connection from it to a private
 address, this machine included, and leaves the public internet open.
 The comments in both files say how.
 
-A run takes the machine alone, through the lock folder
-`<remote_workspace>/.lock`. A harness that dies leaves it behind:
-remove it once no run is using the machine. After each repeat, the
+A harness that is killed leaves its clone behind. `limactl list` shows
+it, and `limactl delete --force <its name>` removes it. A run whose
+machine cannot be cloned or started exits 4 before any subject runs.
+
+The repeats of one run share the run's machine. After each repeat, the
 harness removes every container, network, and volume the subject's
-Docker made. The machine itself persists. A changed template takes a
-new machine: `limactl delete swe-benchmark`, then create it again.
+Docker made, and each repeat works in a folder of its own. A changed
+template file takes a new template: `limactl delete swe-benchmark`,
+then make it again.
+
+A runtime config that names no `clone`, `start`, and `delete` reaches a
+machine someone else started, and that machine persists between runs.
+There a run takes the machine alone, through the lock folder
+`<remote_workspace>/.lock`. A harness that dies leaves the lock behind:
+remove it once no run is using the machine.
 
 ## A subject in phases
 

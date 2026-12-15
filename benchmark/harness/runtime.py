@@ -36,7 +36,10 @@ Isolation is a choice, and the choice is named:
   a file, and composes the prefix; the tests cover that with a fake
   prefix. The machine is the boundary: `runtime/lima/benchmark.yaml`
   makes one that holds nothing of this machine, so the judges' keys and
-  the answer files are out of the subject's reach.
+  the answer files are out of the subject's reach. A runtime config
+  that names `clone`, `start`, and `delete` gives every run a machine
+  of its own: the run clones it from a stopped template, starts it, and
+  deletes it when it ends, so no run starts on what an earlier one left.
 
 A subject is stopped whole, however it ends: past its timeout, on a clean
 exit that left children behind, or when the harness itself is
@@ -72,6 +75,8 @@ from __future__ import annotations
 
 import contextlib
 import os
+import secrets
+import shlex
 import shutil
 import signal as signals
 import subprocess
@@ -720,6 +725,16 @@ class VmConfig:
     # A command run there before every repeat; a repeat whose check fails
     # runs no subject. The Lima config checks that the firewall is there.
     check: list[str] = field(default_factory=list)
+    # Optional, all three or none: a machine of the run's own. `clone`
+    # makes it from a stopped template, `start` starts it, and `delete`
+    # removes it when the run ends. They run here, not through the prefix.
+    clone: list[str] = field(default_factory=list)
+    start: list[str] = field(default_factory=list)
+    delete: list[str] = field(default_factory=list)
+    # What the name of the run's own machine starts with. The run adds a
+    # dash and eight hex digits it draws, and `{machine}` in any command
+    # above is that name.
+    machine: str = "benchmark-run"
 
 
 # The scripts below run there, with every path as an argument, never
@@ -801,6 +816,14 @@ DOCKER_KINDS = ("container", "network", "volume")
 # a stand-in: a test's other machine runs on the machine the test runs on,
 # and no test may reach that machine's Docker.
 DOCKER = "docker"
+# Where a command of the runtime config names the run's own machine.
+MACHINE = "{machine}"
+# The commands that make, start, and remove the run's own machine.
+LIFECYCLE = ("clone", "start", "delete")
+# The commands that must name the run's own machine when the run makes
+# one: a prefix that names another runs the subject outside the clone,
+# and a delete that names another removes a machine the run did not make.
+NAMES_MACHINE = ("clone", "start", "delete", "exec_prefix")
 
 # One item a machine's Docker holds: its kind, its id, and its name.
 DockerItem = tuple[str, str, str]
@@ -839,7 +862,19 @@ class VmRuntime(BaseRuntime):
     `["limactl", "shell", "--workdir", "/", "swe-benchmark", "--"]`. It
     has to hand its words on as words (`limactl shell`, `docker exec`);
     one that joins them into a remote shell line, as `ssh` does, needs a
-    wrapper. The harness provisions no machine and starts none.
+    wrapper. The harness provisions no machine.
+
+    A runtime config that names `clone`, `start`, and `delete` gives the
+    run a machine of its own (`boot`). Its name is the run's: `machine`,
+    a dash, and eight hex digits drawn for this run, and `{machine}` in
+    every command of the config is that name. The run clones it from a
+    stopped template and starts it before anything runs there, and
+    deletes it when the run gives the machine back (`discard`), whether
+    the subject failed or the run was stopped. The delete runs only
+    after the clone command reported the machine made, and it names that
+    machine alone: never the template, and never a machine that was
+    there before the run. A config that names none of the three reaches
+    a machine someone else started, which outlasts the run.
 
     A run takes the machine alone: a lock under `remote_workspace` refuses
     a second run there until the first gives it back. Each run gets its
@@ -878,6 +913,8 @@ class VmRuntime(BaseRuntime):
     lists what Docker holds there. After each repeat (`remove_docker`),
     and when the run gives the machine back, it removes every container,
     network, and volume that was not on that list, and notes what went.
+    A machine of the run's own is deleted whole instead, so nothing in it
+    is removed one by one when the run ends.
     """
 
     name = "vm"
@@ -892,18 +929,38 @@ class VmRuntime(BaseRuntime):
     ) -> None:
         super().__init__(run_dir, target, config, plugin, sandbox)
         raw = self.config
+        own = bool(raw.get("clone"))
+        prefix = str(raw.get("machine", "benchmark-run"))
+        # The name of the run's own machine, when the config makes one: no
+        # other run draws it, so no command of this run names another's.
+        self.machine: str | None = f"{prefix}-{secrets.token_hex(4)}" if own else None
+
+        def words(key: str) -> list[str]:
+            given = [str(w) for w in raw.get(key, [])]
+            return [w.replace(MACHINE, self.machine) for w in given] if self.machine else given
+
         self.vm = VmConfig(
-            exec_prefix=list(raw.get("exec_prefix", [])),
-            copy=list(raw.get("copy", [])),
-            sync=list(raw.get("sync", [])),
+            exec_prefix=words("exec_prefix"),
+            copy=words("copy"),
+            sync=words("sync"),
             remote_workspace=str(raw.get("remote_workspace", "/tmp/benchmark-workspace")),
-            fetch=list(raw.get("fetch", [])),
+            fetch=words("fetch"),
             remote_plugin=raw.get("remote_plugin"),
             remote_target=raw.get("remote_target"),
             prefix_env=list(raw.get("prefix_env", ["HOME"])),
             helper_timeout_s=int(raw.get("helper_timeout_s", 600)),
-            check=list(raw.get("check", [])),
+            check=words("check"),
+            clone=words("clone"),
+            start=words("start"),
+            delete=words("delete"),
+            machine=prefix,
         )
+        # Whether the clone command reported the run's machine made: only
+        # then is there a machine of the run's to delete.
+        self.cloned = False
+        self.booted = False
+        # Why the run's own machine is not up, with the exit code that said so.
+        self.down: tuple[int, str] | None = None
         self.locked = False
         self.released = False
         # What the machine's Docker held when the run took the machine, by
@@ -920,9 +977,28 @@ class VmRuntime(BaseRuntime):
 
     def stage(self) -> None:
         """Refuse a config that reaches no machine, then stage here as every runtime does."""
+        self.refuse()
+        super().stage()
+
+    def refuse(self) -> None:
+        """Raise on a runtime config that reaches no machine, or that makes one it would not delete or would not run in."""
         if not self.vm.exec_prefix:
             raise ValueError("the vm runtime needs exec_prefix in its runtime config")
-        super().stage()
+        given = [key for key in LIFECYCLE if self.config.get(key)]
+        if not given:
+            return
+        if len(given) < len(LIFECYCLE):
+            lacks = ", ".join(key for key in LIFECYCLE if key not in given)
+            raise ValueError(
+                f"the vm runtime's clone, start, and delete come together in its runtime config, and it lacks {lacks}: "
+                "a run that makes a machine starts it and deletes it"
+            )
+        for key in NAMES_MACHINE:
+            if not any(MACHINE in str(word) for word in self.config.get(key, [])):
+                raise ValueError(
+                    f"the vm runtime's {key} must name {MACHINE} in its runtime config, the machine the run clones: "
+                    "the run works in its own machine and deletes no other"
+                )
 
     def probe_command(self, argv: list[str], network: bool = False) -> list[str]:
         """A probe runs on the other machine, through the prefix, outside any workspace, with that machine's network."""
@@ -1084,13 +1160,55 @@ class VmRuntime(BaseRuntime):
 
     def prepare(self, workspace: Path | None = None) -> Path:
         path = super().prepare(workspace)
-        if not self.vm.exec_prefix:
-            raise ValueError("the vm runtime needs exec_prefix in its runtime config")
+        self.refuse()
         self.failure = self.setup()
         return path
 
+    def boot(self) -> tuple[int, str] | None:
+        """Clone the run's own machine and start it, once; the exit code and the reason when it is not up.
+
+        A config that names no clone makes no machine, and nothing runs
+        here. The clone is the run's from the moment its command reports
+        it made, so a clone whose start fails is still deleted. A clone
+        command that fails, is stopped, or runs out of time leaves nothing
+        this run will delete: what it left under the run's name, if
+        anything, is for the operator to remove.
+        """
+        if not self.vm.clone or self.booted:
+            return self.down
+        self.refuse()
+        self.booted = True
+        code = self.helper(self.vm.clone)
+        if code != 0:
+            self.down = code, f"the run's machine {self.machine} could not be cloned: `{shlex.join(self.vm.clone)}` (exit {code})"
+            return self.down
+        self.cloned = True
+        code = self.helper(self.vm.start)
+        if code != 0:
+            self.down = code, f"the run's machine {self.machine} did not start: `{shlex.join(self.vm.start)}` (exit {code})"
+        return self.down
+
+    def discard(self) -> None:
+        """Delete the run's own machine, once, and note a delete that failed.
+
+        Only the machine this run cloned goes, by the name the run cloned
+        it under. A run that cloned none deletes none.
+        """
+        if not self.cloned:
+            return
+        self.cloned = False
+        code = self.helper(self.vm.delete)
+        if code != 0:
+            self.notes.append(
+                f"[{self.name}] the run's machine {self.machine} was not deleted (exit {code}); "
+                f"delete it: `{shlex.join(self.vm.delete)}`"
+            )
+
     def setup(self) -> tuple[int, str] | None:
         """Everything a repeat needs there before its subject; the exit code and the reason when a step fails."""
+        down = self.boot()
+        if down is not None:
+            return down
         if not self.locked:
             code = self.helper(self.there(LOCK, self.remote_base(), self.run_dir.name))
             if code == 3:
@@ -1249,16 +1367,19 @@ class VmRuntime(BaseRuntime):
         The run records these notes. Docker's containers, networks, and
         volumes go first, then the run's folder. What stays is named,
         because it holds what the subject wrote. A run that never took the
-        machine made nothing there, and removes nothing.
+        machine made nothing there, and removes nothing. A machine of the
+        run's own is deleted whole, with everything in it.
         """
         if self.locked and self.vm.exec_prefix and not self.released:
             self.released = True
-            for note in self.remove_docker():
-                self.notes.append(f"[{self.name}] when the run gave the machine back, {note}")
-            code = self.helper(self.there(RELEASE, self.remote_run(), f"{self.remote_base()}/.lock"))
-            if code != 0:
-                self.notes.append(f"[{self.name}] the run's folder {self.remote_run()} was not removed there (exit {code})")
+            if not self.cloned:
+                for note in self.remove_docker():
+                    self.notes.append(f"[{self.name}] when the run gave the machine back, {note}")
+                code = self.helper(self.there(RELEASE, self.remote_run(), f"{self.remote_base()}/.lock"))
+                if code != 0:
+                    self.notes.append(f"[{self.name}] the run's folder {self.remote_run()} was not removed there (exit {code})")
             self.locked = False
+        self.discard()
         return self.take_notes()
 
     def teardown(self) -> None:

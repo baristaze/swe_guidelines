@@ -1673,6 +1673,14 @@ def execute(args, scn, rt, run_dir, run_id, target, own_target, config, flags, e
             print(f"the image build failed with {status.code}; see streams/build.jsonl", file=sys.stderr)
             return 4
 
+    # A run whose runtime config makes it a machine of its own clones and
+    # starts it here; the runtime's teardown deletes it.
+    if isinstance(rt, RT.VmRuntime):
+        down = rt.boot()
+        if down is not None:
+            print(f"{down[1]}; no subject ran and no provider was called", file=sys.stderr)
+            return 4
+
     # The runtime is ready, so it can say what it carries. run.json is
     # written again with the answer, before the subject runs.
     probed, notes = probe_versions(scn, rt, args.claude)
