@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from acme.infra.exceptions import InfraException
+from acme.integrations.exceptions import ProviderRefused, ProviderUnavailable
 from acme.integrations.identity import IdentityProviderInterface
 from acme.om.base import EMPTY_UUID, new_id, utcnow
 from acme.om.context import CredentialKind, Permission, RequestContext, Role, TenantContext
@@ -15,6 +16,7 @@ from acme.om.exceptions import (
     OmException,
     OperatorRoleHeld,
     PersonalOrgFixed,
+    Unavailable,
     ValidationFailed,
 )
 from acme.om.idempotency.types.attempt import Attempt
@@ -39,6 +41,7 @@ from acme.om.tenancy.impl.shared import (
 from acme.om.tenancy.org import TenancyOrgManagerInterface
 from acme.om.tenancy.rules import (
     check_org,
+    check_org_name,
     check_time_zone,
     confirms_deletion,
     confirms_org_deletion,
@@ -141,6 +144,46 @@ class TenancyOrgManagerImpl(TenancyOrgManagerInterface):
         # UniqueKeyTaken, a Conflict, and nothing lands.
         await self._storage.create_org_with_owner(org.id, org, owner, membership)
         return OrgMembership(org=org, user=owner, role=membership.role)
+
+    async def rename_org(self, ctx: TenantContext, name: str) -> Org:
+        ctx.require(Permission.MANAGE_MEMBERS)
+        try:
+            check_org_name(name)
+        except ValueError as error:
+            raise ValidationFailed(str(error)) from None
+        org = await self.get_org(ctx)
+        name = name.strip()
+        if name == org.name:
+            return org
+        if org.provider_org_id is not None:
+            # The provider's invitation names the org, so its organization is
+            # renamed first: a provider out of reach leaves both names as
+            # they were, and a rerun sets the same name again.
+            try:
+                await self._provider.rename_organization(
+                    org.provider_org_id, name, deadline=ctx.deadline
+                )
+            except ProviderRefused as error:
+                raise ValidationFailed(error.message) from None
+            except ProviderUnavailable as error:
+                raise Unavailable(
+                    f"the identity provider is not available: {error.message}"
+                ) from None
+        # model_copy does not validate; the copy carries caller input, so it does.
+        renamed = Org.model_validate(
+            {
+                **org.model_dump(),
+                "name": name,
+                "updated_at": utcnow(),
+                "updated_by": ctx.user_id,
+            }
+        )
+        # Announced like any change: every client that shows the org reads
+        # its name again.
+        row = outbox_row(ctx, "tenancy.org.updated", org.id, {})
+        await self._storage.write_org(org.id, renamed, (row,))
+        await self._relay.relay(org.id, row)
+        return renamed
 
     async def get_identity(self, ctx: TenantContext) -> Identity:
         ctx.require(Permission.READ)

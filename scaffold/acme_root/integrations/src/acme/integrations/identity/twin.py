@@ -411,6 +411,19 @@ class IdentityProviderTwinImpl(
         self.organizations[made.id] = made
         return made
 
+    async def rename_organization(
+        self, organization_id: str, name: str, *, deadline: datetime | None = None
+    ) -> ProvidedOrganization:
+        if self.unavailable_for > 0:
+            self.unavailable_for -= 1
+            raise ProviderUnavailable("renaming the organization: the twin is down")
+        org = self.organizations.get(organization_id)
+        if org is None:
+            raise ProviderRefused(f"no organization {organization_id}")
+        renamed = org.model_copy(update={"name": name})
+        self.organizations[organization_id] = renamed
+        return renamed
+
     async def get_organization(
         self, organization_id: str, *, deadline: datetime | None = None
     ) -> ProvidedOrganization:

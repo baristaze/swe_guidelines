@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import Field
 
 from acme.om.context import CredentialKind, OperatorRole, Permission, Role
-from acme.om.tenancy.rules import MAX_API_KEY_TTL
+from acme.om.tenancy.rules import MAX_API_KEY_TTL, MAX_ORG_NAME_LENGTH
 from acme.om.tenancy.types.invitation import InvitationState
 from acme.om.tenancy.types.org import OrgKind
 from acme.services.api.types.common import RequestBody, View
@@ -144,7 +144,7 @@ class CreateTeamOrgRequest(RequestBody):
     digits joined by hyphens; left out, one is made from the name. A taken
     slug is 409."""
 
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=MAX_ORG_NAME_LENGTH)
     slug: str | None = Field(default=None, min_length=1, max_length=48)
 
 
@@ -252,7 +252,14 @@ class DeleteOrgRequest(RequestBody):
     """The org's name as its owner typed it, which is how they say they mean
     it."""
 
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=MAX_ORG_NAME_LENGTH)
+
+
+class RenameOrgRequest(RequestBody):
+    """The org's new name, held to what a new org's name is: not blank, and
+    no longer than one may be."""
+
+    name: str = Field(min_length=1, max_length=MAX_ORG_NAME_LENGTH)
 
 
 class OrgDeletedView(View):
@@ -392,7 +399,7 @@ class CreateOrgRequest(RequestBody):
     is created with its personal org when the email is new; the owner signs
     in through the identity provider with the address."""
 
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=MAX_ORG_NAME_LENGTH)
     slug: str = Field(min_length=1, max_length=100)
     owner_email: str = Field(min_length=1)
     owner_name: str = Field(min_length=1, max_length=200)

@@ -1,5 +1,5 @@
 """The org duty of the tenancy manager: the caller's org and account, a team
-org of their own, and the deletion of each."""
+org of their own, an org's name, and the deletion of each."""
 
 from abc import ABC, abstractmethod
 
@@ -41,6 +41,24 @@ class TenancyOrgManagerInterface(ABC):
         `TenancyCredentialsManagerInterface.create_api_key`: the org is created
         on its id, and a rerun finds the org written and answers with the
         caller's place in it."""
+        ...
+
+    @abstractmethod
+    async def rename_org(self, ctx: TenantContext, name: str) -> Org:
+        """The caller's org under a new name, by its owner or an admin
+        (NotAuthorized for a member and a viewer), a personal org as a team
+        one. The name is held to what a new org's is
+        (`tenancy.rules.check_org_name`, ValidationFailed), and kept without
+        its surrounding space. The slug stays: it is the org's address, and
+        the name is what people read.
+
+        An org with an organization at the identity provider renames it
+        there first, since the provider's invitation names the org:
+        Unavailable when the provider cannot be reached, and nothing is
+        written. The row and the change that announces it,
+        `tenancy.org.updated`, land in one commit, so every client that
+        shows the org reads the name again. An org's deletion confirms
+        against the name as it stands then."""
         ...
 
     @abstractmethod

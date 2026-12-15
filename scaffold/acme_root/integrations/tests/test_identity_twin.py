@@ -12,6 +12,7 @@ from acme.integrations.exceptions import (
     DevicePending,
     ProviderConflict,
     ProviderRefused,
+    ProviderUnavailable,
 )
 from acme.integrations.identity import InvitationState
 from acme.integrations.identity.twin import (
@@ -165,6 +166,21 @@ async def test_a_device_sign_in_is_pending_until_confirmed_then_spent() -> None:
     twin.expire_device(expired.user_code)
     with pytest.raises(DeviceExpired):
         await twin.authenticate_device(expired.device_code)
+
+
+async def test_an_organization_is_renamed_and_keeps_what_it_holds() -> None:
+    twin = IdentityProviderTwinImpl()
+    made = await twin.ensure_organization(external_id="ext-1", name="Ajax")
+    twin.verify_domain(made.id, "ajax.example")
+    renamed = await twin.rename_organization(made.id, "Ajax Labs")
+    assert renamed == await twin.get_organization(made.id)
+    assert (renamed.id, renamed.name, renamed.external_id) == (made.id, "Ajax Labs", "ext-1")
+    assert renamed.verified_domains == ("ajax.example",)
+    with pytest.raises(ProviderRefused):
+        await twin.rename_organization("twin_org_missing", "Ajax Labs")
+    twin.unavailable_for = 1
+    with pytest.raises(ProviderUnavailable):
+        await twin.rename_organization(made.id, "Ajax")
 
 
 async def test_an_organization_is_made_once_per_external_id() -> None:

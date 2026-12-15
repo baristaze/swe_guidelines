@@ -615,6 +615,27 @@ async def test_an_organization_is_found_by_its_external_id_else_created() -> Non
     assert [r.method for r in recorder.requests] == ["GET", "POST"]
 
 
+async def test_an_organization_is_renamed_by_its_id() -> None:
+    def renamed(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("PUT", "/organizations/org_1")
+        assert body_of(request) == {"name": "Ajax Labs"}
+        return httpx.Response(
+            200, json=organization("org_1", "acme-org", []) | {"name": "Ajax Labs"}
+        )
+
+    made, recorder = provider(renamed)
+    org = await made.rename_organization("org_1", "Ajax Labs")
+    assert (org.id, org.name, org.external_id) == ("org_1", "Ajax Labs", "acme-org")
+    assert len(recorder.requests) == 1
+
+    gone, _ = provider(lambda _: httpx.Response(404, json={"message": "not found"}))
+    with pytest.raises(ProviderRefused):
+        await gone.rename_organization("org_1", "Ajax Labs")
+    down, _ = provider(lambda _: httpx.Response(503, json={"message": "down"}))
+    with pytest.raises(ProviderUnavailable):
+        await down.rename_organization("org_1", "Ajax Labs")
+
+
 async def test_invitations_are_sent_found_and_read_back() -> None:
     def answer(request: httpx.Request) -> httpx.Response:
         if request.method == "POST" and request.url.path == "/user_management/invitations":
