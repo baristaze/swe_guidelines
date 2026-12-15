@@ -58,6 +58,7 @@ from acme.om.tenancy.rules import (
     check_email,
     deadline_kept,
     email_digest,
+    fold_email,
     hash_token,
     is_platform_email,
     operator_permissions_of,
@@ -246,7 +247,10 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             )
         memberships = await self._with_personal(identity, memberships)
         return await self._issue_login(
-            identity, memberships, provider_session_id=signed_in.session_id
+            identity,
+            memberships,
+            provider_session_id=signed_in.session_id,
+            proven_email=fold_email(person.email),
         )
 
     async def _identity_of(self, signed_in: ProvidedSignIn) -> Identity:
@@ -374,9 +378,11 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
                         org.created_by,
                     )
                     return True
-        except MembershipLimitReached as error:
+        except (MembershipLimitReached, InvitationClosed) as error:
             # A person over their own bound of orgs: the invitation stays
             # pending, and the sign-in goes on into the places the person has.
+            # An invitation closed since it was read, by a revoke, lands
+            # nothing either.
             log.warning("sign-in into org %s joined nothing: %s", org.id, error.message)
         return False
 
@@ -427,7 +433,9 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
         )
         if not created:
             await self._storage.write_invitation(
-                org.id, accepted.model_copy(update={"accepted_user_id": user.id})
+                org.id,
+                accepted.model_copy(update={"accepted_user_id": user.id}),
+                while_pending=True,
             )
         return user, created
 
@@ -482,14 +490,23 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
         memberships: tuple[OrgMembership, ...],
         *,
         provider_session_id: str | None = None,
+        proven_email: str | None = None,
     ) -> IssuedLogin:
-        """The credential that carries no tenant, stored under the system scope."""
-        token, session = self._new_login(identity, provider_session_id=provider_session_id)
+        """The credential that carries no tenant, stored under the system
+        scope. `proven_email` is the address the provider verified at this
+        sign-in; the local mint proves none."""
+        token, session = self._new_login(
+            identity, provider_session_id=provider_session_id, proven_email=proven_email
+        )
         await create_auth_session(self._storage, EMPTY_UUID, session)
         return IssuedLogin(token=token, expires_at=session.expires_at, memberships=memberships)
 
     def _new_login(
-        self, identity: Identity, *, provider_session_id: str | None = None
+        self,
+        identity: Identity,
+        *,
+        provider_session_id: str | None = None,
+        proven_email: str | None = None,
     ) -> tuple[str, AuthSession]:
         """A sign-in credential and the row that keeps it, as its digest."""
         now = utcnow()
@@ -505,6 +522,7 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             credential_kind=CredentialKind.LOGIN,
             expires_at=now + self._options.login_ttl,
             provider_session_id=provider_session_id,
+            proven_email=proven_email,
         )
         return token, session
 
@@ -537,6 +555,7 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             credential_kind=CredentialKind.AUTH_SESSION_TOKEN,
             expires_at=expires_at,
             provider_session_id=presented[1].provider_session_id,
+            proven_email=presented[1].proven_email,
         )
         if ictx.credential_kind is CredentialKind.AUTH_SESSION_TOKEN:
             await self._switch(ictx, presented, org_id, session, now)
@@ -606,28 +625,28 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
     ) -> ReceivedInvitationPage:
         self._refuse_operator_token(ictx)
         limit = clamp(limit, self._options.max_limit)
-        identity = await self._proven(ictx)
-        if identity is None:
+        proven = await self._proven(ictx)
+        if proven is None:
             return ReceivedInvitationPage(items=(), has_more=False)
         rows = await self._storage.read_open_invitations_by_email(
-            identity.email, utcnow(), after, limit + 1
+            proven[1], utcnow(), after, limit + 1
         )
         return ReceivedInvitationPage(items=tuple(rows[:limit]), has_more=len(rows) > limit)
 
     async def accept_invitation(self, ictx: IdentityContext, invitation_id: UUID) -> OrgMembership:
         self._refuse_operator_token(ictx)
-        identity = await self._proven(ictx)
+        proven = await self._proven(ictx)
         # Read by the proven address: an invitation sent to another address,
         # or to an address nobody proved, is not found, whatever its state.
         found = (
             None
-            if identity is None
-            else await self._storage.read_invitation_by_email(invitation_id, identity.email)
+            if proven is None
+            else await self._storage.read_invitation_by_email(invitation_id, proven[1])
         )
         org = None if found is None else await self._storage.read_org(found[0])
-        if identity is None or found is None or org is None or org.deleted_at is not None:
+        if proven is None or found is None or org is None or org.deleted_at is not None:
             raise NotFound(f"invitation {invitation_id} not found")
-        invitation = found[1]
+        identity, invitation = proven[0], found[1]
         held = await memberships_of(self._storage, identity.id, self._options.max_orgs_per_identity)
         if invitation.state is InvitationState.ACCEPTED:
             # The accept again, a retry after a lost answer: the place it made.
@@ -669,16 +688,23 @@ class TenancySignInManagerImpl(TenancySignInManagerInterface):
             )
         return OrgMembership(org=org, user=user, role=membership.role)
 
-    async def _proven(self, ictx: IdentityContext) -> Identity | None:
-        """The identity behind the stage, when the provider proved its
-        address: it is linked to the provider's subject, which a sign-in
-        writes only with a verified address. An identity the seeding, the
-        operator plane, or the local mint made, and no sign-in linked yet,
-        holds an address nobody proved, and is None here."""
-        identity = await self._storage.read_identity(ictx.identity_id)
-        if identity is None or identity.issuer is None or identity.subject is None:
+    async def _proven(self, ictx: IdentityContext) -> tuple[Identity, str] | None:
+        """The identity behind the stage, and the address the sign-in behind
+        the calling credential proved: the one the provider verified then,
+        kept on the credential and carried to every session exchanged from
+        it. It is never the identity's own address, which is the one the
+        identity was made with: a person who changed theirs at the provider
+        no longer holds that one. A credential of the local mint, or one
+        issued before credentials kept the address, proved none, and is None
+        here until the person signs in again."""
+        found = await self._storage.read_auth_session_by_id(ictx.credential_id)
+        if found is None:
             return None
-        return identity
+        session = found[1]
+        if session.proven_email is None or session.identity_id != ictx.identity_id:
+            return None
+        identity = await self._storage.read_identity(ictx.identity_id)
+        return None if identity is None else (identity, session.proven_email)
 
     async def logout(self, ictx: IdentityContext, return_to: str | None = None) -> SignedOut:
         if return_to is not None and return_to not in self._options.sign_out_return_uris:

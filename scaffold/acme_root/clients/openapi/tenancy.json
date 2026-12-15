@@ -3058,7 +3058,7 @@
     },
     "/v1/auth/invitations": {
       "get": {
-        "description": "The open invitations sent to the address my sign-in proved, in any\norg; none for an identity whose address no sign-in proved.",
+        "description": "The open invitations sent to the address my sign-in proved, in any\norg; none for a credential whose sign-in proved no address.",
         "operationId": "list_my_invitations",
         "parameters": [
           {

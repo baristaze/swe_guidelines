@@ -242,7 +242,7 @@ async def list_my_invitations(
     limit: int = LIMIT_DEFAULT,
 ) -> ReceivedInvitationPageView:
     """The open invitations sent to the address my sign-in proved, in any
-    org; none for an identity whose address no sign-in proved."""
+    org; none for a credential whose sign-in proved no address."""
     return await tenancy.get_identity_invitations(identity, cursor, limit)
 
 

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from acme.om.base import EMPTY_UUID
 from acme.om.context import CredentialKind, Role
-from acme.om.exceptions import Conflict, NotFound, UniqueKeyTaken
+from acme.om.exceptions import Conflict, InvitationClosed, NotFound, UniqueKeyTaken
 from acme.om.idempotency.storage import AttemptFenceInterface
 from acme.om.outbox.storage import OutboxLandingInterface
 from acme.om.outbox.types.row import OutboxRow
@@ -321,8 +321,7 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
             if user.id in self._users or membership.id in self._memberships:
                 raise UniqueKeyTaken(f"{user.id} or {membership.id} is already written")
             if invitation is not None:
-                if self._get(self._invitations, org_id, invitation.id) is None:
-                    raise NotFound(f"invitation {invitation.id} is not in {org_id}")
+                self._require_invitation_pending(org_id, invitation)
                 self._require_invitation_free(org_id, invitation)
             if identity is not None:
                 self._identities[identity.id] = identity
@@ -893,11 +892,25 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
         return found
 
     async def write_invitation(
-        self, org_id: UUID, invitation: Invitation, outbox_rows: tuple[OutboxRow, ...] = ()
+        self,
+        org_id: UUID,
+        invitation: Invitation,
+        outbox_rows: tuple[OutboxRow, ...] = (),
+        *,
+        while_pending: bool = False,
     ) -> None:
         async with self._lock:
+            if while_pending:
+                self._require_invitation_pending(org_id, invitation)
             self._require_invitation_free(org_id, invitation)
             self._put(self._invitations, org_id, invitation, outbox_rows)
+
+    def _require_invitation_pending(self, org_id: UUID, invitation: Invitation) -> None:
+        stored = self._get(self._invitations, org_id, invitation.id)
+        if stored is None:
+            raise NotFound(f"invitation {invitation.id} is not in {org_id}")
+        if stored.state is not InvitationState.PENDING:
+            raise InvitationClosed(f"the invitation is {stored.state.value}")
 
     def _require_invitation_free(self, org_id: UUID, invitation: Invitation) -> None:
         # uq_invitations_provider_invitation_id, across every tenant.

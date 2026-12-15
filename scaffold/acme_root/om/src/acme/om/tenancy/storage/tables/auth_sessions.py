@@ -34,3 +34,4 @@ class AuthSessions(IdentifiableMixin, TrackableMixin, Base):
     last_seen_at: Mapped[datetime | None]
     operator_role: Mapped[str | None]
     provider_session_id: Mapped[str | None]
+    proven_email: Mapped[str | None]

@@ -208,7 +208,11 @@ class TenancyStorageInterface(ABC):
         new identity and lands in the same commit, for the same reason, and so
         does `personal`, the new person's personal org, as on
         `create_org_with_owner`, and `invitation`, the invitation of the tenant
-        the membership accepts, as it reads once accepted."""
+        the membership accepts, as it reads once accepted. The invitation is
+        written only while the stored row is pending, checked in the commit
+        itself: one closed since the caller read it, by a revoke or another
+        accept, is `InvitationClosed`, and nothing lands, the membership
+        included."""
         ...
 
     @abstractmethod
@@ -591,11 +595,20 @@ class TenancyStorageInterface(ABC):
 
     @abstractmethod
     async def write_invitation(
-        self, org_id: UUID, invitation: Invitation, outbox_rows: tuple[OutboxRow, ...] = ()
+        self,
+        org_id: UUID,
+        invitation: Invitation,
+        outbox_rows: tuple[OutboxRow, ...] = (),
+        *,
+        while_pending: bool = False,
     ) -> None:
         """Lands the row and the outbox rows that announce it together. A
         provider id another row holds, or a second pending invitation for the
-        address in the tenant, is UniqueKeyTaken, and nothing lands."""
+        address in the tenant, is UniqueKeyTaken, and nothing lands.
+        `while_pending` is the write that closes an invitation: it lands only
+        while the stored row is pending, checked in the commit itself. A row
+        closed since the caller read it is `InvitationClosed`, one that is
+        not in the tenant is NotFound, and nothing lands."""
         ...
 
     @abstractmethod

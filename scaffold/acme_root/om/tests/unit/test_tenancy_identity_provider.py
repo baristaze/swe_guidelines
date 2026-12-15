@@ -655,9 +655,9 @@ async def test_a_person_reads_the_open_invitations_sent_to_their_verified_addres
 async def test_an_address_no_sign_in_proved_reads_and_accepts_no_invitation(
     manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
 ) -> None:
-    """A login the local mint made names an address and proves none: its
-    identity is linked to no subject at the provider. The invitation waits
-    for the person the provider verifies."""
+    """A login the local mint made names an address and proves none, and so
+    does a credential issued before credentials kept the address. The
+    invitation waits for the sign-in in which the provider verifies it."""
     ann = await owner_of_team(manager)
     invitation = await manager.members.invite_member(ann, "bob@mail.example", Role.ADMIN)
     minted = await manager.sign_in.mint_local_login(request(), "bob@mail.example")
@@ -677,6 +677,103 @@ async def test_an_address_no_sign_in_proved_reads_and_accepts_no_invitation(
     assert bob.identity_id == claimed.identity_id
     page = await manager.sign_in.get_identity_invitations(bob, None, limit=10)
     assert [i.id for i in page.items] == [invitation.id]
+    # The identity is linked now, and a credential that proved no address
+    # still reads none and accepts none: the mint's, and one that kept none.
+    again = await manager.sign_in.mint_local_login(request(), "bob@mail.example")
+    minted_again = await manager.authenticate_login(request(), again.token)
+    found = await storage.read_auth_session_by_id(bob.credential_id)
+    assert found is not None and found[1].proven_email == "bob@mail.example"
+    await storage.write_auth_session(found[0], found[1].model_copy(update={"proven_email": None}))
+    for unproven in (minted_again, bob):
+        assert unproven.identity_id == claimed.identity_id
+        assert (
+            await manager.sign_in.get_identity_invitations(unproven, None, limit=10)
+        ).items == ()
+        with pytest.raises(NotFound):
+            await manager.sign_in.accept_invitation(unproven, invitation.id)
+    still = await storage.read_invitation(ann.org_id, invitation.id)
+    assert still is not None and still.state is InvitationState.PENDING
+
+
+async def test_the_invitations_are_those_of_the_address_the_sign_in_proved(
+    manager: TenancyManagerInterface,
+    storage: TenancyStorageMemoryImpl,
+    twin: IdentityProviderTwinImpl,
+) -> None:
+    """A person who changed their address at the provider keeps their
+    identity, which still holds the address it was made with. Their next
+    sign-in proves the new address alone: the invitation sent to it is
+    listed and accepted, and the one sent to the address they no longer
+    hold is neither, whoever holds it now."""
+    ann = await team_owner(manager, "Ajax", "ajax", "ann@ajax.example")
+    before = await proven(manager, "bob@corp.example")
+    user = twin.user("bob@corp.example")
+    twin.users[user.id] = user.model_copy(update={"email": "bob@home.example"})
+    to_old = await manager.members.invite_member(ann, "bob@corp.example", Role.ADMIN)
+    to_new = await manager.members.invite_member(ann, "Bob@Home.example", Role.VIEWER)
+    bob = await proven(manager, "bob@home.example")
+    identity = await storage.read_identity(bob.identity_id)
+    assert bob.identity_id == before.identity_id
+    assert identity is not None and identity.email == "bob@corp.example"
+
+    page = await manager.sign_in.get_identity_invitations(bob, None, limit=10)
+    assert [i.id for i in page.items] == [to_new.id]
+    with pytest.raises(NotFound):
+        await manager.sign_in.accept_invitation(bob, to_old.id)
+    untouched = await storage.read_invitation(ann.org_id, to_old.id)
+    assert untouched is not None and untouched.state is InvitationState.PENDING
+    # The session exchanged from the sign-in carries the address it proved.
+    personal = (await manager.sign_in.get_identity_memberships(bob, None, limit=10)).items[0]
+    _, staged = await signed_in_at(
+        manager, await provider_login(manager, "bob@home.example"), personal.org.id
+    )
+    page = await manager.sign_in.get_identity_invitations(staged, None, limit=10)
+    assert [i.id for i in page.items] == [to_new.id]
+    place = await manager.sign_in.accept_invitation(staged, to_new.id)
+    assert place.org.id == ann.org_id and place.role is Role.VIEWER
+    members = await storage.read_users_by_identity(bob.identity_id, 10)
+    assert [org_id for org_id, _ in members].count(ann.org_id) == 1
+
+
+async def test_an_accept_that_overlaps_a_revoke_lands_no_membership(
+    manager: TenancyManagerInterface,
+    storage: TenancyStorageMemoryImpl,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The invitation is revoked after the accept read it pending and before
+    it writes: the accept answers closed, and the person holds no place."""
+    ann = await owner_of_team(manager)
+    invitation = await manager.members.invite_member(ann, "bob@mail.example", Role.ADMIN)
+    bob = await proven(manager, "bob@mail.example")
+    create_member = storage.create_member
+
+    async def revoked_first(*args: Any, **kwargs: Any) -> None:
+        await manager.members.revoke_invitation(ann, invitation.id)
+        await create_member(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "create_member", revoked_first)
+    with pytest.raises(InvitationClosed):
+        await manager.sign_in.accept_invitation(bob, invitation.id)
+    stored = await storage.read_invitation(ann.org_id, invitation.id)
+    assert stored is not None and stored.state is InvitationState.REVOKED
+    places = await manager.sign_in.get_identity_memberships(bob, None, limit=10)
+    assert ann.org_id not in {m.org.id for m in places.items}
+    # And a revoke after an accept answers closed, never over the member.
+    monkeypatch.setattr(storage, "create_member", create_member)
+    second = await manager.members.invite_member(ann, "bob@mail.example", Role.MEMBER)
+    read = storage.read_invitation
+
+    async def accepted_first(org_id: UUID, invitation_id: UUID) -> Any:
+        pending = await read(org_id, invitation_id)
+        await manager.sign_in.accept_invitation(bob, second.id)
+        return pending
+
+    monkeypatch.setattr(storage, "read_invitation", accepted_first)
+    with pytest.raises(InvitationClosed):
+        await manager.members.revoke_invitation(ann, second.id)
+    monkeypatch.setattr(storage, "read_invitation", read)
+    stored = await storage.read_invitation(ann.org_id, second.id)
+    assert stored is not None and stored.state is InvitationState.ACCEPTED
 
 
 async def test_accepting_an_invitation_signed_in_lands_the_membership_once_under_the_gate(

@@ -18,14 +18,16 @@ answer an invitation sent to someone else.
 
 ## Decision
 
-**The proven address is the identity's link to the provider.** A sign-in
-writes an identity's issuer and subject only with an address the
-provider verified. So an identity that holds both holds a proven
-address, and one that holds neither does not: the seeding, the operator
-plane, and the local mint make an identity by an address alone. Such an
-identity lists no invitation and accepts none, until the person signs in
-through the provider. The address is read off the identity's row, never
-taken from the request.
+**The proven address is on the credential.** A sign-in through the
+provider answers an address the provider verified then. The sign-in
+writes it, folded, on the credential it issues, `proven_email`, and
+every session exchanged from that credential carries it. Both calls
+read it off the credential that called, never from the request and
+never from the identity. An identity keeps the address it was made
+with, and its link to the provider outlives a change of address there,
+so neither says what the person holds now. A credential of the local
+mint proves no address: it lists no invitation and accepts none, until
+the person signs in through the provider.
 
 **The reads cross tenants by the address, in the system scope.**
 `read_open_invitations_by_email` and `read_invitation_by_email` run as
@@ -49,6 +51,13 @@ answers the place it made and writes nothing. One sent to another
 address is `404 not_found`, whatever its state. A revoked or expired one
 is `409 invitation_closed`.
 
+**An accept and a revoke that overlap land one of the two.** The accept
+writes the invitation only while the stored row is pending, checked
+under the row's lock in the commit that lands the membership. The
+revoke's write takes the same condition. The one that comes second
+answers `409 invitation_closed` and writes nothing, so no membership
+outlives the revoke of its invitation.
+
 **The provider's link is revoked after.** The provider still holds the
 invitation as pending, and would refuse a later invitation of the same
 address to the same organization. So the accept revokes it there once
@@ -67,9 +76,14 @@ sign-in. The scaffold ships the two routes, `GET /v1/auth/invitations`
 and `POST /v1/auth/invitations/{invitation_id}/accept`, and no portal
 screen for them.
 
-A person who changed their address at the provider keeps the identity
-and the address they had, so they read the invitations sent to the old
-address until someone else proves it.
+A person who changed their address at the provider reads the
+invitations sent to the new address from their next sign-in, and none
+sent to the old one. A session still open from a sign-in before the
+change keeps the address that sign-in proved until it ends.
+
+The migration adds `core.auth_sessions.proven_email`, nullable. A
+credential issued before it holds none, and reads and accepts no
+invitation until the person signs in again.
 
 Declining an invitation is not a call. The person leaves it, and it
 expires.

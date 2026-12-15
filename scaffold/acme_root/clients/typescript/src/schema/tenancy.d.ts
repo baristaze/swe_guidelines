@@ -241,7 +241,7 @@ export interface paths {
         /**
          * List My Invitations
          * @description The open invitations sent to the address my sign-in proved, in any
-         *     org; none for an identity whose address no sign-in proved.
+         *     org; none for a credential whose sign-in proved no address.
          */
         get: operations["list_my_invitations"];
         put?: never;

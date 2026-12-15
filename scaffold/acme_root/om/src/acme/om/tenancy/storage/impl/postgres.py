@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from acme.om.base import EMPTY_UUID, Identifiable
 from acme.om.context import CredentialKind, Role
-from acme.om.exceptions import Conflict, NotFound, UniqueKeyTaken
+from acme.om.exceptions import Conflict, InvitationClosed, NotFound, UniqueKeyTaken
 from acme.om.idempotency.storage.tables.idempotency_records import IdempotencyRecords
 from acme.om.outbox.storage.tables.outbox_rows import OutboxRows
 from acme.om.outbox.types.row import OutboxRow
@@ -306,8 +306,11 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
         scope is set again to `org_id` for the rest, so each statement is
         fenced by the tenant it touches, as a switch's two sessions are. The
         invitation, when given, is the tenant's existing row, updated in the
-        same commit; one that is not in the tenant lands nothing. A violated
-        key is UniqueKeyTaken, never a driver error."""
+        same commit; one that is not in the tenant lands nothing, and neither
+        does one that is no longer pending: its row is locked for the commit,
+        so a revoke or a second accept that overlaps waits, and then reads
+        what this one wrote. A violated key is UniqueKeyTaken, never a driver
+        error."""
         row_type = rows[0][0]
         first_org_id = org_id if personal is None else personal[0].id
         async with self._session_for(row_type, org_id=first_org_id) as session:
@@ -328,10 +331,14 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
                 for table, entity in rows:
                     session.add(to_row(entity, table, org_id=org_id))
                 if invitation is not None:
-                    stored = await session.get(Invitations, invitation.id)
+                    stored = await session.get(Invitations, invitation.id, with_for_update=True)
                     if stored is None or stored.org_id != org_id:
                         await session.rollback()
                         raise NotFound(f"invitation {invitation.id} is not in {org_id}")
+                    if stored.state != InvitationState.PENDING.value:
+                        state = stored.state
+                        await session.rollback()
+                        raise InvitationClosed(f"the invitation is {state}")
                     apply_row(stored, invitation)
                 await session.commit()
             except IntegrityError as error:
@@ -1140,9 +1147,35 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
             return None if row is None else (row.org_id, to_model(row, Invitation))
 
     async def write_invitation(
-        self, org_id: UUID, invitation: Invitation, outbox_rows: tuple[OutboxRow, ...] = ()
+        self,
+        org_id: UUID,
+        invitation: Invitation,
+        outbox_rows: tuple[OutboxRow, ...] = (),
+        *,
+        while_pending: bool = False,
     ) -> None:
-        await self._upsert(Invitations, org_id, invitation, outbox_rows)
+        if not while_pending:
+            await self._upsert(Invitations, org_id, invitation, outbox_rows)
+            return
+        # The close: the stored row is locked and read in the commit that
+        # writes it, so of an accept and a revoke that overlap, one lands and
+        # the other reads it closed.
+        async with self._session_for(Invitations, org_id=org_id) as session:
+            stored = await session.get(Invitations, invitation.id, with_for_update=True)
+            if stored is None or stored.org_id != org_id:
+                raise NotFound(f"invitation {invitation.id} is not in {org_id}")
+            if stored.state != InvitationState.PENDING.value:
+                raise InvitationClosed(f"the invitation is {stored.state}")
+            apply_row(stored, invitation)
+            for outbox_row in outbox_rows:
+                session.add(to_row(outbox_row, OutboxRows, org_id=org_id))
+            try:
+                await session.commit()
+            except IntegrityError as error:
+                raise UniqueKeyTaken(
+                    f"invitations {invitation.id}: "
+                    f"{violated_constraint(error) or 'a unique key'} is taken"
+                ) from error
 
     async def purge_tenant(self, org_id: UUID, limit: int) -> int:
         purged = 0

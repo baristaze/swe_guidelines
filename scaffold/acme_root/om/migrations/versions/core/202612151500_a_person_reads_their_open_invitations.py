@@ -1,5 +1,6 @@
-"""A person reads the open invitations sent to their verified address,
-across tenants: the index that read walks.
+"""A person reads the open invitations sent to the address their sign-in
+proved, across tenants: the index that read walks, and the proven address on
+the credential a sign-in issues.
 
 Revision ID: 202612151500
 Revises: 202612061200

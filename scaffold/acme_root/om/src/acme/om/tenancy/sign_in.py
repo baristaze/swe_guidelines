@@ -174,16 +174,17 @@ class TenancySignInManagerInterface(ABC):
         self, ictx: IdentityContext, after: UUID | None, limit: int
     ) -> ReceivedInvitationPage:
         """System-internal: no tenant is chosen, so the list is the identity's.
-        The open invitations sent to the address the identity's sign-in
-        proved, in any org: each its org's name, its role, and who invited
-        the person, newest first, a page at a time as
+        The open invitations sent to the address the sign-in behind the
+        calling credential proved, in any org: each its org's name, its
+        role, and who invited the person, newest first, a page at a time as
         `TenancyMembersManagerInterface.get_invitations` pages. Only the open
-        ones: pending, not expired, of a living org. The address is the
-        identity's own, read off its row and never taken from the caller, so
-        an invitation sent to another address is never listed. An identity
-        whose address no sign-in proved (it is linked to no subject at the
-        provider) lists nothing. An operator token lists nothing
-        (InvalidCredential)."""
+        ones: pending, not expired, of a living org. The address is the one
+        the provider verified at that sign-in, read off the credential and
+        never taken from the caller or from the identity, so an invitation
+        sent to another address is never listed, the address the identity
+        was made with included once the person no longer holds it. A
+        credential that proved no address (the local mint's) lists nothing.
+        An operator token lists nothing (InvalidCredential)."""
         ...
 
     @abstractmethod
@@ -201,9 +202,10 @@ class TenancySignInManagerInterface(ABC):
 
         Accepting it again answers the place it made and writes nothing.
         NotFound for an invitation sent to another address, for any
-        invitation when no sign-in proved the identity's address, and for
+        invitation when the calling credential proved no address, and for
         one of a deleted org; InvitationClosed for one revoked, expired, or
-        accepted into a place that ended; MembershipLimitReached for a
+        accepted into a place that ended, and for one closed while the
+        accept ran, which lands nothing; MembershipLimitReached for a
         person at their own bound of orgs, and the invitation stays pending.
         An operator token accepts nothing (InvalidCredential)."""
         ...
