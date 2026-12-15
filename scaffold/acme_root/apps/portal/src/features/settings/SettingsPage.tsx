@@ -3,11 +3,13 @@ import { AppNav } from "../../app/AppNav";
 import { tokens } from "../../design/tokens";
 import { DeleteAccountCard } from "./DeleteAccountCard";
 import { DeleteOrgCard } from "./DeleteOrgCard";
+import { RenameOrgCard } from "./RenameOrgCard";
 import { RoleControl } from "./RoleControl";
 import { StorageCard } from "./StorageCard";
 import { useDeleteAccountVm } from "./useDeleteAccountVm";
 import { useDeleteOrgVm } from "./useDeleteOrgVm";
 import { useInvitationsVm } from "./useInvitationsVm";
+import { useRenameOrgVm } from "./useRenameOrgVm";
 import { useSettingsVm } from "./useSettingsVm";
 
 export function SettingsPage() {
@@ -15,6 +17,7 @@ export function SettingsPage() {
   const invites = useInvitationsVm(vm.me);
   const leaving = useDeleteAccountVm(vm.me);
   const closing = useDeleteOrgVm(vm.me);
+  const naming = useRenameOrgVm(vm.me);
   return (
     <Page title="Settings" nav={<AppNav />}>
       {vm.error ? <Banner>{vm.error.message}</Banner> : null}
@@ -145,6 +148,7 @@ export function SettingsPage() {
           ) : null}
         </Card>
       ) : null}
+      <RenameOrgCard vm={naming} />
       <DeleteOrgCard vm={closing} />
       <DeleteAccountCard vm={leaving} />
     </Page>

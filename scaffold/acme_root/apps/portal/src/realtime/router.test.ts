@@ -40,6 +40,7 @@ const SERVER_KINDS = [
   "tenancy.invitation.created",
   "tenancy.invitation.updated",
   "tenancy.membership.updated",
+  "tenancy.org.updated",
   "tenancy.auth_session.revoked",
   "tenancy.user.created",
   "tenancy.user.updated",
@@ -95,6 +96,15 @@ describe("routeEnvelope", () => {
       invalidated: [keys.me, keys.myMemberships.all, keys.memberships.all],
     });
     expect(seen).toEqual([keys.me, keys.myMemberships.all, keys.memberships.all]);
+  });
+
+  it("refreshes who the user is and their places when the org changes, since its name rides both", () => {
+    // A rename by an owner reaches every open tab of the org as a push: the
+    // chip reads `me`, and the list of places carries the org's name too.
+    const { queryClient, seen } = recording();
+    const outcome = routeEnvelope(queryClient, pushOf("tenancy.org.updated"));
+    expect(outcome).toEqual({ invalidated: [keys.me, keys.myMemberships.all] });
+    expect(seen).toEqual([keys.me, keys.myMemberships.all]);
   });
 
   it("refreshes who the user is when a user changes, since the name rides the me query", () => {
