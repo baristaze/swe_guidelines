@@ -7,13 +7,19 @@
 #
 # `version` refuses anything but the squash of a release pull request whose
 # version is not tagged yet, on `main`, with its section in the changelog.
-# `approval` waits for a reviewer of the `human-approval` environment, and
-# refuses while that environment has no required-reviewers rule, so nothing
-# is published unreviewed. Only then does `publish` fast-forward `release`,
-# tag the commit, and publish the GitHub release, its notes the changelog's
-# section. The fast-forward is pushed with a deploy key, the
-# `RELEASE_DEPLOY_KEY` secret, since a ruleset can let a deploy key through
-# and cannot name a job's token.
+# It also refuses while the `human-approval` environment has no
+# required-reviewers rule, so nothing is published unreviewed. `publish`
+# declares that environment and waits there for its reviewer: one release
+# asks for one approval. Only then does it fast-forward `release`, tag the
+# commit, and publish the GitHub release, its notes the changelog's
+# section.
+#
+# The fast-forward is pushed with a deploy key, since a ruleset can let a
+# deploy key through and cannot name a job's token. Its private half is
+# `RELEASE_DEPLOY_KEY`, a secret of the `human-approval` environment and
+# never of the repository: only a job that declares the environment reads
+# it, and such a job waits for the reviewer. So the reviewer gates the key,
+# and no workflow run moves `release` with it unapproved.
 #
 # The tag is made with the run's token, which starts no workflow, so the
 # checks release-tag.yml makes on a pushed tag run here, before the approval.
@@ -47,6 +53,10 @@ jobs:
     name: the commit is an unreleased release on main
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    permissions:
+      # To read the environment's protection rules.
+      actions: read
+      contents: read
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
       version: ${{ steps.commit.outputs.version }}
@@ -130,21 +140,38 @@ jobs:
         env:
           VERSION: ${{ steps.commit.outputs.version }}
         run: uv run --no-project python scripts/check_version.py --tag "v$VERSION"
-
-  approval:
-    needs: version
-    uses: ./.github/workflows/human-approval.yml
-    permissions:
-      actions: read
-      contents: read
-    with:
-      subject: the release of v${{ needs.version.outputs.version }} at ${{ needs.version.outputs.sha }}
+      # The approval is a setting outside the repository; this makes its
+      # absence a failed run instead of an unreviewed release. The step is
+      # human-approval.yml's rule check, word for word (a test holds them
+      # equal), so a release asks once: the publish job's own wait is the
+      # approval.
+      - name: the human-approval environment requires a reviewer
+        env:
+          ENVIRONMENT: human-approval
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if ! rules="$(gh api "repos/$REPOSITORY/environments/$ENVIRONMENT" --jq '[.protection_rules[]? | .type] | join(",")' 2>&1)"; then
+            echo "::error::the $ENVIRONMENT environment cannot be read ($rules): create it with a required reviewer before this runs. A private repository can have that rule only under GitHub Enterprise; on Free, Pro, or Team this refuses every run."
+            exit 1
+          fi
+          case ",$rules," in
+            *,required_reviewers,*)
+              echo "The \`$ENVIRONMENT\` environment requires a reviewer; the job that declares it waits for one." >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "::error::the $ENVIRONMENT environment has no required-reviewers rule (rules: '$rules'); without it the job that declares it would run unreviewed. Add the reviewer before this runs. A private repository can have that rule only under GitHub Enterprise; on Free, Pro, or Team this refuses every run."
+              exit 1 ;;
+          esac
 
   publish:
-    name: fast-forward release, tag, and publish
-    needs: [version, approval]
+    name: fast-forward release, tag, and publish v${{ needs.version.outputs.version }}
+    needs: version
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    # The wait: this job starts only once a reviewer approves the run. It
+    # holds the environment's secret, the deploy key, so it declares the
+    # environment itself and never waits behind a job of its own before it.
+    environment: human-approval
     permissions:
       contents: write
     steps:
@@ -152,11 +179,15 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.sha }}
           fetch-depth: 0
-      # git refuses a push that is not a fast-forward, and so does the
-      # ruleset that keeps release from being rewritten. The push is the
-      # deploy key's, the one actor that ruleset lets update release. The
-      # key reaches this step alone, in a file the step removes however it
-      # ends. Without the secret, as in a fork, the job pushes with its own
+      # Two rulesets hold release. One keeps it from being deleted or
+      # rewritten and has no bypass actor, so it binds this push too: git
+      # refuses a push that is not a fast-forward, and so does that
+      # ruleset. The other restricts updates of release, and the deploy key
+      # is its one bypass actor, so the push is the key's. They stay two: a
+      # bypass actor is exempt from every rule of its ruleset, and in one
+      # ruleset the key could rewrite or delete the branch. The key reaches
+      # this step alone, in a file the step removes however it ends.
+      # Without the secret, as in a fork, the job pushes with its own
       # token, which works only while no ruleset restricts release.
       - name: fast-forward release
         env:

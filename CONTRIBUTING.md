@@ -55,13 +55,20 @@ section as its notes. It refuses while that environment has no required
 reviewer, so nothing is published unreviewed.
 
 Only that workflow moves `release`. It pushes the fast-forward with a
-deploy key, whose private half is the `RELEASE_DEPLOY_KEY` secret. The
-ruleset "release: never deleted, never rewritten" restricts updates of
-the branch, and its one bypass actor is the deploy key, so a push of
-`release` by hand is refused, an administrator's included. A ruleset
-cannot name one key: every deploy key with write access passes, so the
-repository holds that one alone. A fork has neither the key nor the
-ruleset, and there the workflow pushes with its job's token.
+deploy key, whose private half is `RELEASE_DEPLOY_KEY`, a secret of the
+`human-approval` environment and never of the repository. The job that
+pushes declares that environment, so the key is read only after its
+reviewer approves, and no other workflow names it.
+
+Two rulesets hold the branch. "release: never deleted, never rewritten"
+has no bypass actor, so nobody deletes or force-pushes it, the key
+included. "release: moved by the release workflow alone" restricts
+updates of the branch, and its one bypass actor is the deploy key, so a
+push of `release` by hand is refused, an administrator's included. They
+stay two: a bypass actor is exempt from every rule of its ruleset. A
+ruleset cannot name one key: every deploy key with write access passes,
+so the repository holds that one alone. A fork has neither the key nor
+the rulesets, and there the workflow pushes with its job's token.
 
 ## License
 

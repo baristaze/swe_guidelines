@@ -114,6 +114,43 @@ def test_the_key_reaches_the_push_step_alone() -> None:
     assert [s for s in _steps() if "RELEASE_DEPLOY_KEY" in str(s)] == [push]
 
 
+def _rule_check(job: dict[str, Any]) -> dict[str, Any]:
+    (step,) = [s for s in job["steps"] if "protection_rules" in s.get("run", "")]
+    return step
+
+
+def test_the_job_that_reads_the_key_waits_in_the_approval_environment() -> None:
+    """The key is the `human-approval` environment's secret, so the job
+    that reads it declares that environment, and nothing else names it:
+    no run reads the key before a reviewer approves."""
+    jobs: dict[str, dict[str, Any]] = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    assert [name for name, job in jobs.items() if "RELEASE_DEPLOY_KEY" in str(job)] == ["publish"]
+    assert jobs["publish"]["environment"] == "human-approval"
+    for workflow in sorted(WORKFLOW.parent.glob("*.y*ml")):
+        text = workflow.read_text()
+        assert "secrets: inherit" not in text, workflow.name
+        if workflow != WORKFLOW:
+            # A comment may name the key; no expression or script does.
+            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+            assert "RELEASE_DEPLOY_KEY" not in code, workflow.name
+
+
+def test_one_release_asks_one_approval_and_the_rule_is_checked_first() -> None:
+    """Only `publish` waits, and the job it needs refuses first while the
+    environment has no required reviewer, with human-approval.yml's own
+    check: without the rule the wait would pass with nobody asked."""
+    jobs: dict[str, dict[str, Any]] = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    assert [name for name, job in jobs.items() if "environment" in job] == ["publish"]
+    assert not [name for name, job in jobs.items() if "uses" in job]
+    assert jobs["publish"]["needs"] == "version"
+    check = _rule_check(jobs["version"])
+    assert check["env"]["ENVIRONMENT"] == jobs["publish"]["environment"]
+    assert "if" not in check
+    assert jobs["version"]["permissions"]["actions"] == "read"
+    approval = yaml.safe_load((WORKFLOW.parent / "human-approval.yml").read_text())["jobs"]
+    assert check["run"] == _rule_check(approval["rule"])["run"]
+
+
 def test_no_push_of_the_workflow_is_forced() -> None:
     pushes = re.findall(r"^\s*git push .*$", WORKFLOW.read_text(), flags=re.MULTILINE)
     assert len(pushes) == 2
