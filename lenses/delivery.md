@@ -579,10 +579,12 @@ vendor's SDK outside the infra flags package; the rest is judged.
 
 **Principle.** A decision that constrains future work is recorded under
 `docs/adr/` with context, decision, and consequences, dated and
-numbered. Code and comments cite the ADR by number. The scaffold's
-ADRs stay below 1000, and a copy numbers its own from 1001. A copy
-never edits an ADR the scaffold gave: what it extends or changes goes
-in an ADR of its own, which cites the scaffold's by number and title.
+numbered. Code and comments cite the ADR by number. A copy numbers
+its own from the first thousand above the highest number its scaffold
+holds: from 1001 in a copy of this scaffold, whose ADRs stay below
+1000. A copy never edits an ADR the scaffold gave: what it extends or
+changes goes in an ADR of its own, which cites the scaffold's by number
+and title.
 `specs/architecture.md` pins the guideline and links the ADRs that
 depart from it.
 
@@ -598,8 +600,10 @@ checker's enumeration instead (CTX-12).
 **Violation.** An exception to a guideline rule introduced with no
 ADR; code that embodies an ADR's decision without citing its number;
 a row of `specs/architecture.md` left naming a deviation the change
-ended; a copy's new ADR numbered below 1001; a copy's edit to an ADR
-the scaffold gave. (What an ADR says once it is accepted is OPS-29.)
+ended; a copy's new ADR numbered below the first thousand above its
+scaffold's highest (below 1001 in a copy of this scaffold); a copy's
+edit to an ADR the scaffold gave. (What an ADR says once it is accepted
+is OPS-29.)
 
 **Severity.** medium
 

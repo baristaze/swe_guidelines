@@ -3042,9 +3042,11 @@ beside each method, never kept as a list a copy extends.
 ### Records of Decisions
 
 A decision that constrains future work is an ADR under `docs/adr/`:
-context, decision, consequences, numbered and cited by number. The
-scaffold's ADRs stay below 1000, and a copy numbers its own from 1001,
-so a later scaffold ADR never takes a number the copy uses. A copy never
+context, decision, consequences, numbered and cited by number. A copy
+numbers its own from the first thousand above the highest number its
+scaffold holds, so a later scaffold ADR never takes a number the copy
+uses. This scaffold's ADRs stay below 1000, and its copy starts at 1001.
+A copy never
 edits an ADR the scaffold gave: it records what it extends or changes
 in an ADR of its own, which cites the scaffold's by number and title, so
 a later release rewrites the scaffold's with no conflict. An ADR

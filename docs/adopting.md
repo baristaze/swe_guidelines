@@ -146,8 +146,9 @@ nothing. One that substitutes an equivalent writes one ADR, once: for
 each substitution, the choice, the substitute, the reason, and the
 rules the substitute must still satisfy. A copy of the scaffold takes
 the scaffold's as `docs/adr/0002-technology-choices.md` and never edits
-it: it lists its own substitutions in one ADR of its own, numbered from
-1001, which cites ADR 0002 by number and title. A substitution that
+it: it lists its own substitutions in one ADR of its own, numbered
+above the scaffold's (from 1001 in a copy of this scaffold), which
+cites ADR 0002 by number and title. A substitution that
 changes a shape is a deviation.
 
 ## Record deviations as ADRs

@@ -1,14 +1,15 @@
 # One person's approval, asked once, that any workflow requires: a job
 # that `needs:` a call of this workflow runs only after a reviewer of the
 # named environment approved this run. It is the gate for a job whose
-# critical step holds no credential of its own environment, such as a
-# publish with the run's own token.
+# critical step holds no credential of its own environment, such as one
+# that acts with the run's own token alone.
 #
-# A job that holds an environment's credential, like production's apply,
-# declares that environment itself and waits there, never behind a job of
-# its own before it: the role trusts the environment's subject, so the
-# reviewer gates the credential, and the job that holds it is the one that
-# waits. It runs the same rule check first.
+# A job that holds an environment's credential, like the release's publish
+# with its deploy key, declares that environment itself and waits there,
+# never behind a job of its own before it: the credential is the
+# environment's secret, so the reviewer gates the credential, and the job
+# that holds it is the one that waits. It runs the same rule check first,
+# so release.yml does not call this workflow.
 #
 # The approval is a setting outside the repository. The `rule` job reads
 # it before anything waits, and refuses when the environment has no

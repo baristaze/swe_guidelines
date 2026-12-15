@@ -1,7 +1,7 @@
 ---
 name: arch-deviate
 description: "Record a deliberate deviation from the guideline as an ADR under docs/adr/: the rule quoted, the decision, the consequences. Use when a finding is accepted as intentional."
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash(date:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(date:*), Bash(git ls-tree:*)
 ---
 
 # arch-deviate
@@ -41,12 +41,20 @@ has a condition for ending.
    `arch-check` refuses a deviation whose `adr` is anywhere else. Number
    the new record as one more than the highest numeric prefix present
    (`NNNN-<slug>.md`), except in a copy of the scaffold: a project whose
-   `docs/adr/` holds records under file names of
-   `../../scaffold/acme_root/docs/adr/`, most of them or all. The
+   `docs/adr/` holds most or all of the record file names of
+   `../../scaffold/acme_root/docs/adr/`. The
    scaffold itself is not a copy: its records stay below 1000. A copy's
-   own records go from 1001 (Records of Decisions): count only the
-   prefixes at 1001 or above, and take 1001 when there is none. Refuse
-   to write a path that already exists.
+   own records start at the first thousand above the highest number its
+   scaffold holds (Records of Decisions): 1001 when that number is
+   below 1000, 2001 when it is below 2000. The scaffold's records are
+   the ones the copy's `scaffold` branch holds
+   (`git ls-tree --name-only scaffold -- docs/adr/`, run in the
+   project's root, with `origin/scaffold` in a clone that has no local
+   one), or, in a copy with neither branch, the ones under
+   the file names of `../../scaffold/acme_root/docs/adr/`. Count only
+   the prefixes at that first number or above, and take the first
+   number when there is none. Refuse to write a path that already
+   exists.
 3. Take the date from `date +%F`: the ADR records the day the decision
    is made, which is today, not the day of the last commit.
 4. Write the ADR with the template below, under `docs/adr/` only.
