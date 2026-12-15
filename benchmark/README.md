@@ -177,14 +177,17 @@ So `create-full-system` lists `vm` alone. `explain-tenancy` and
 `runtime/lima/runtime-config.yaml` drives it:
 
 ```bash
-limactl create --name swe-benchmark benchmark/runtime/lima/benchmark.yaml
-limactl start swe-benchmark
-limactl stop swe-benchmark
+limactl create --name swe-benchmark-template benchmark/runtime/lima/benchmark.yaml
+limactl start swe-benchmark-template
+limactl stop swe-benchmark-template
 uv run benchmark/run.py --scenario create-full-system --runtime-config benchmark/runtime/lima/runtime-config.yaml
 ```
 
-The first three commands make the template, once. It stays stopped,
-and no run works in it. Every repeat of a run starts on a machine of
+The first three commands make the template, `swe-benchmark-template`,
+once. It stays stopped, and no run works in it. A machine that earlier
+runs worked in is never the template, under any name: every clone
+would start with the images and files those runs left. Make the
+template new, from `benchmark.yaml`. Every repeat of a run starts on a machine of
 its own: the harness clones the template, starts the clone, runs the
 repeat in it, and deletes it when the repeat ends, whether the subject
 failed or the run was stopped. So a repeat starts on what the template
@@ -209,7 +212,7 @@ it, and `limactl delete --force <its name>` removes it. A run whose
 machine cannot be cloned or started exits 4 before any subject runs.
 
 A changed template file takes a new template: `limactl delete
-swe-benchmark`, then make it again.
+swe-benchmark-template`, then make it again.
 
 A runtime config that names no `clone`, `start`, and `delete` reaches a
 machine someone else started, and that machine persists between runs
@@ -459,6 +462,13 @@ answer. Each writes a new run folder beside its source, keeps the
 records of what it does not run again, and takes `--dry-run`. Its spend
 cap covers only what it runs. A flag its source decides, such as `--scenario`, is
 refused with exit 2.
+
+A `resume` runs on the runtime config its source recorded in
+`run.json`, unless `--runtime-config` names another. A source recorded
+with a machine of its own name and no `clone` resumes on that machine,
+which has to be running, and shares it with whatever ran there. With
+`--runtime-config benchmark/runtime/lima/runtime-config.yaml` it
+resumes on clones instead. Neither starts the template.
 
 A run and the runs that continued it are one measurement: a chain of
 run folders, each naming the one before under `source`. The chain's

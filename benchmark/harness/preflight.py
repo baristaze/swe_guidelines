@@ -800,8 +800,8 @@ def tools(ctx: Context) -> Check:
         if isinstance(rt, RT.VmRuntime):
             fix = (
                 "the machine lacks a tool its template installs, or carries another version: make the template "
-                "machine again from this checkout's template (`limactl delete swe-benchmark`, then "
-                "`limactl create --name swe-benchmark benchmark/runtime/lima/benchmark.yaml`, "
+                "machine again from this checkout's template (`limactl delete swe-benchmark-template`, then "
+                "`limactl create --name swe-benchmark-template benchmark/runtime/lima/benchmark.yaml`, "
                 "started once and stopped)"
             )
         elif isinstance(rt, RT.ContainerRuntime):

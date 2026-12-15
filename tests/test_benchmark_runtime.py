@@ -1396,8 +1396,10 @@ def test_the_lima_runtime_config_deletes_the_clone_it_made_never_the_template(tm
     rt = own(tmp_path, S.parse_text(path.read_text(encoding="utf-8"), ".yaml"))
     rt.refuse()
     name = rt.machine
-    assert name is not None and name.startswith("swe-benchmark-run-") and name != "swe-benchmark"
-    assert rt.vm.clone == ["limactl", "clone", "--tty=false", "swe-benchmark", name]
+    assert name is not None and name.startswith("swe-benchmark-run-") and name != "swe-benchmark-template"
+    assert rt.vm.clone == ["limactl", "clone", "--tty=false", "swe-benchmark-template", name]
+    # The template has a name no machine that runs worked in has: such a machine was named `swe-benchmark`.
+    assert "swe-benchmark" not in rt.vm.clone
     assert rt.vm.start == ["limactl", "start", "--tty=false", name]
     assert rt.vm.delete == ["limactl", "delete", "--force", name]
     assert rt.vm.exec_prefix == ["limactl", "shell", "--workdir", "/", name, "--"]
