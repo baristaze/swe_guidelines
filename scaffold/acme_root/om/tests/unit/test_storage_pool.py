@@ -137,8 +137,9 @@ async def test_each_pool_opens_its_reserve_beside_it_under_the_same_bounds() -> 
     reserve = cast(QueuePool, engines[(URL, reserved, True)].pool)
     assert (reserve.size(), reserve._max_overflow, reserve.timeout()) == (2, 0, 1.0)
     for system in (False, True):
-        assert sessions.factory(DatabaseRole.QUEUE, system=system, holder_call=True) is (
-            (sessions.system if system else sessions)[DatabaseRole.QUEUE]
+        assert (
+            sessions.factory(DatabaseRole.QUEUE, system=system, holder_call=True)
+            is ((sessions.system if system else sessions)[DatabaseRole.QUEUE])
         )
     for engine in engines.values():
         await engine.dispose()
