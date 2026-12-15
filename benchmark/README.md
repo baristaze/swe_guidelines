@@ -204,9 +204,11 @@ machine cannot be cloned or started exits 4 before any subject runs.
 
 The repeats of one run share the run's machine. After each repeat, the
 harness removes every container, network, and volume the subject's
-Docker made, and each repeat works in a folder of its own. A changed
-template file takes a new template: `limactl delete swe-benchmark`,
-then make it again.
+Docker made, and each repeat works in a folder of its own. Anything
+else a repeat leaves in the machine stays for the run's next repeat: an
+image, a process in a session of its own, a file outside its folder. A
+changed template file takes a new template: `limactl delete
+swe-benchmark`, then make it again.
 
 A runtime config that names no `clone`, `start`, and `delete` reaches a
 machine someone else started, and that machine persists between runs.

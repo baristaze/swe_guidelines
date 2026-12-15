@@ -1229,7 +1229,7 @@ def test_the_delete_names_the_machine_the_run_cloned_and_no_other(tmp_path):
 
 
 def test_two_vm_runs_never_share_a_machine(tmp_path):
-    config, log, _ = machines(tmp_path)
+    config, _, _ = machines(tmp_path)
     first, second = own(tmp_path, config, "run-1"), own(tmp_path, config, "run-2")
     assert first.machine != second.machine
 
@@ -1264,7 +1264,7 @@ def test_a_clone_that_does_not_start_is_deleted_and_the_repeat_does_not_run(tmp_
 
 
 def test_a_machine_that_could_not_be_deleted_is_named_with_the_command_that_deletes_it(tmp_path):
-    config, log, folder = machines(tmp_path, delete=5)
+    config, _, _ = machines(tmp_path, delete=5)
     rt = own(tmp_path, config)
     assert rt.boot() is None
     (note,) = rt.release()
