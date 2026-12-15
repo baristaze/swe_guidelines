@@ -54,6 +54,15 @@ squash, tags it, and publishes the GitHub release with the changelog's
 section as its notes. It refuses while that environment has no required
 reviewer, so nothing is published unreviewed.
 
+Only that workflow moves `release`. It pushes the fast-forward with a
+deploy key, whose private half is the `RELEASE_DEPLOY_KEY` secret. The
+ruleset "release: never deleted, never rewritten" restricts updates of
+the branch, and its one bypass actor is the deploy key, so a push of
+`release` by hand is refused, an administrator's included. A ruleset
+cannot name one key: every deploy key with write access passes, so the
+repository holds that one alone. A fork has neither the key nor the
+ruleset, and there the workflow pushes with its job's token.
+
 ## License
 
 By contributing you agree that your contribution is licensed under the
