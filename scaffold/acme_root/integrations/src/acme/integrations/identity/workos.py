@@ -456,6 +456,17 @@ class IdentityProviderWorkOSImpl(IdentityProviderInterface, OperatorIdentityProv
             self._fail(error, doing)
         return _organization(created)
 
+    async def rename_organization(
+        self, organization_id: str, name: str, *, deadline: datetime | None = None
+    ) -> ProvidedOrganization:
+        doing = "renaming the organization"
+        try:
+            async with self._within(deadline, doing) as workos:
+                org = await workos.organizations.update_organization(id=organization_id, name=name)
+        except (WorkOSError, httpx.HTTPError) as error:
+            self._fail(error, doing)
+        return _organization(org)
+
     async def get_organization(
         self, organization_id: str, *, deadline: datetime | None = None
     ) -> ProvidedOrganization:

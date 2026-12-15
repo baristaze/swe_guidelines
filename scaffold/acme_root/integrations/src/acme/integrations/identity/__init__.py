@@ -244,6 +244,17 @@ class IdentityProviderInterface(IdentityProjectInterface):
         ...
 
     @abstractmethod
+    async def rename_organization(
+        self, organization_id: str, name: str, *, deadline: datetime | None = None
+    ) -> ProvidedOrganization:
+        """The provider's organization under a new name, which its
+        invitations and its admin portal show from then on. Rerun, it sets
+        the same name. ProviderUnavailable for a provider out of reach or a
+        refused key, ProviderRefused for the call itself, one for an
+        organization the provider does not hold included."""
+        ...
+
+    @abstractmethod
     async def get_organization(
         self, organization_id: str, *, deadline: datetime | None = None
     ) -> ProvidedOrganization:

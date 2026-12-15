@@ -74,6 +74,11 @@ class IdentityProviderAbsentImpl(IdentityProviderInterface, OperatorIdentityProv
     ) -> ProvidedOrganization:
         self._refuse()
 
+    async def rename_organization(
+        self, organization_id: str, name: str, *, deadline: datetime | None = None
+    ) -> ProvidedOrganization:
+        self._refuse()
+
     async def get_organization(
         self, organization_id: str, *, deadline: datetime | None = None
     ) -> ProvidedOrganization:

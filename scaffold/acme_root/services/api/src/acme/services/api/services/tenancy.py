@@ -39,6 +39,7 @@ from acme.services.api.types.tenancy import (
     OrgDeletedView,
     OrgView,
     ReceivedInvitationPageView,
+    RenameOrgRequest,
     RetentionView,
     SignedOutView,
     SignInCallbackRequest,
@@ -152,6 +153,11 @@ class TenancyServiceInterface(ABC):
 
     @abstractmethod
     async def get_org(self, ctx: TenantContext) -> OrgView: ...
+
+    @abstractmethod
+    async def rename_org(self, ctx: TenantContext, body: RenameOrgRequest) -> OrgView:
+        """The caller's org under a new name, by its owner or an admin."""
+        ...
 
     @abstractmethod
     async def get_retention(self, ctx: TenantContext) -> RetentionView:

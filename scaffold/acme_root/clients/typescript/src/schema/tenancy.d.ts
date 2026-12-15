@@ -593,7 +593,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename Org */
+        patch: operations["rename_org"];
         trace?: never;
     };
     "/v1/orgs/current/deletion": {
@@ -1315,6 +1316,15 @@ export interface components {
             /** Org Name */
             org_name: string;
             role: components["schemas"]["Role"];
+        };
+        /**
+         * RenameOrgRequest
+         * @description The org's new name, held to what a new org's name is: not blank, and
+         *     no longer than one may be.
+         */
+        RenameOrgRequest: {
+            /** Name */
+            name: string;
         };
         /**
          * RetentionView
@@ -3099,6 +3109,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrgView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_org: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-app"?: string | null;
+                "x-app-version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameOrgRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgView"];
+                };
+            };
+            /** @description not_authorized: an owner or an admin only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */

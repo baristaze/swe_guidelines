@@ -23,7 +23,8 @@ export type HintReaders = Readonly<Record<string, Hints>>;
 // Entities the convention does not reach on its own. A membership is read as
 // the role and the permissions inside `me`, as the role in the person's list
 // of places the org chip reads, and as the role beside each member in
-// Settings; a user is read twice, as a row of the member list and as the name
+// Settings; an org is read as the name in `me`, which the chip shows, and in
+// each of the person's places; a user is read twice, as a row of the member list and as the name
 // and the email in `me`, so a user push reaches both: its reader places the
 // member in both (`userCache.ts`). A revoked auth session is nobody's
 // query: this auth session's own revocation arrives as a 4401 close, not as
@@ -33,6 +34,7 @@ const CARRIED_BY: Readonly<Record<string, readonly QueryKey[]>> = {
   auth_session: [],
   membership: [keys.me, keys.myMemberships.all, keys.memberships.all],
   orchestration: [],
+  org: [keys.me, keys.myMemberships.all],
   user: [keys.users.all, keys.me],
   // A copy adds its entries below this line.
 };
@@ -50,6 +52,7 @@ export const PUSHED_ENTITIES = [
   "invitation",
   "membership",
   "orchestration",
+  "org",
   "user",
   // A copy adds its entries below this line.
 ] as const;

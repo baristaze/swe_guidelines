@@ -155,6 +155,7 @@ async def test_the_absent_provider_refuses_every_call() -> None:
         absent.authenticate_device("d"),
         absent.ensure_organization(external_id="e", name="n"),
         absent.get_organization("o"),
+        absent.rename_organization("o", "n"),
         absent.send_invitation(email="e@x.test", organization_id="o", expires_in_days=1),
         absent.find_pending_invitation(email="e@x.test", organization_id="o"),
         absent.resend_invitation("i"),

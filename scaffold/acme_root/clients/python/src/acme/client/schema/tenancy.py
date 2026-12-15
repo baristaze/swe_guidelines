@@ -385,6 +385,18 @@ class ReceivedInvitationView(BaseModel):
     role: common.Role
 
 
+class RenameOrgRequest(BaseModel):
+    """
+    The org's new name, held to what a new org's name is: not blank, and
+    no longer than one may be.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: Annotated[str, Field(max_length=200, min_length=1, title='Name')]
+
+
 class RetentionView(BaseModel):
     """
     How long this deployment keeps what a person deletes, so a client

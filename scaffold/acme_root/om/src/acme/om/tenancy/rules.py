@@ -1,8 +1,8 @@
 """Pure rules of the tenancy namespace: credential parsing, hashing, the
 role-to-permission tables and the role cap, who a single sign-on admits,
-a person's time zone, where a list cursor cuts, and what an account's or
-an org's deletion asks. Values in, values out; no clock,
-no storage, no settings. Both storage impls call the cursor rules; the
+a person's time zone, an org's name, where a list cursor cuts, and what an
+account's or an org's deletion asks. Values in, values out; no clock, no
+storage, no settings. Both storage impls call the cursor rules; the
 relational one spells them in SQL and names the rule it mirrors."""
 
 import base64
@@ -109,6 +109,10 @@ def is_platform_email(email: str) -> bool:
     return fold_email(email).endswith("@" + PLATFORM_EMAIL_DOMAIN)
 
 
+MAX_ORG_NAME_LENGTH = 200
+"""The longest name an org may have, at its creation and at every rename. The
+wire types bound their name fields by it."""
+
 MAX_SLUG_LENGTH = 48
 """The longest slug an org may have."""
 
@@ -145,11 +149,20 @@ def sso_joins(email: str, verified_domains: tuple[str, ...]) -> bool:
     return email_domain(email) in {domain.lower() for domain in verified_domains}
 
 
+def check_org_name(name: str) -> None:
+    """The shape of an org's name, at its creation and at every rename,
+    refused with ValueError: not blank, and at most `MAX_ORG_NAME_LENGTH`
+    characters once the surrounding space is gone."""
+    if not name.strip():
+        raise ValueError("an organization name is required")
+    if len(name.strip()) > MAX_ORG_NAME_LENGTH:
+        raise ValueError(f"an organization name is at most {MAX_ORG_NAME_LENGTH} characters")
+
+
 def check_org(name: str, slug: str | None) -> None:
     """The shape of a new team org, refused with ValueError naming the field:
     a name, and a slug when the person typed one."""
-    if not name.strip():
-        raise ValueError("an organization name is required")
+    check_org_name(name)
     if slug is not None and (len(slug) > MAX_SLUG_LENGTH or not SLUG_PATTERN.fullmatch(slug)):
         raise ValueError(
             f"a slug is lower-case letters and digits joined by hyphens, "

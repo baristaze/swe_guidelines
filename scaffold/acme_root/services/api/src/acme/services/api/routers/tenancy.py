@@ -29,6 +29,12 @@
 - **Me.** The current org, my user, my identity, and my display name; a
   new team org I own (`/v1/orgs/current`, `/v1/me`, `/v1/me/identity`,
   `/v1/orgs`).
+- **Rename this organization.** An owner or an admin gives the org a new
+  name, a personal org as a team one. `403 not_authorized` refuses a
+  member and a viewer; a blank name, or one longer than a new org's may
+  be, is `422`. The change is announced as `tenancy.org.updated`, so
+  every client that shows the org reads its name again
+  (`PATCH /v1/orgs/current`, ADR 0111).
 - **Delete my account.** From an auth session, with the account's email
   typed to confirm: the account goes at once, in every org, and the
   answer names the identity provider's logout, as a sign-out does. `409
@@ -135,6 +141,7 @@ from acme.services.api.types.tenancy import (
     OrgPageView,
     OrgView,
     ReceivedInvitationPageView,
+    RenameOrgRequest,
     RetentionView,
     SignedOutView,
     SignInCallbackRequest,
@@ -312,6 +319,19 @@ async def update_my_identity(
 @router.get("/orgs/current", response_model=OrgView)
 async def current_org(ctx: Ctx, tenancy: TenancyService) -> OrgView:
     return await tenancy.get_org(ctx)
+
+
+# The caller's org under a new name. No idempotency key: a rename sets the
+# name, so a retry sets it again.
+@router.patch(
+    "/orgs/current",
+    response_model=OrgView,
+    responses={
+        403: {"model": ErrorResponse, "description": "not_authorized: an owner or an admin only"},
+    },
+)
+async def rename_org(ctx: Ctx, tenancy: TenancyService, body: RenameOrgRequest) -> OrgView:
+    return await tenancy.rename_org(ctx, body)
 
 
 # What a deletion keeps, and for how long, as this deployment sets it: the

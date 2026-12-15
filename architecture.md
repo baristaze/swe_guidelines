@@ -1664,6 +1664,12 @@ member twice. Its refusal comes before anything is written. The outbox
 rows it answers ride the add's commit, so what it counts moves only
 with a member who landed.
 
+An org's name is its owner's to change. An owner or an admin renames
+the org, under the rule that holds a new org's name. The rename is
+announced like any other change, so every client that shows the org
+reads its new name with no sign-out. The org's id and its slug stay. A
+deletion confirms against the name as it stands.
+
 The system keeps no password. A person signs in through the identity
 provider, an integration: by an email code, an OAuth provider such as
 Google, Microsoft, Apple, or GitHub, or the org's single sign-on. The

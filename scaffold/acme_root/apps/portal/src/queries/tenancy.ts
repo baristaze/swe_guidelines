@@ -234,6 +234,21 @@ export function useDeleteOrg() {
   });
 }
 
+/** Gives the org this tab is in a new name. The push tells every open tab of
+ * the org; this tab reads its own org and its places again at once, so the
+ * chip shows the name even while the socket is down. */
+export function useRenameOrg() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: tenancy.RenameOrgRequest) => api.patch<tenancy.OrgView>("/v1/orgs/current", body),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.me }),
+        queryClient.invalidateQueries({ queryKey: keys.myMemberships.all }),
+      ]),
+  });
+}
+
 export function useExchangeAuthSession() {
   return useMutation({
     mutationFn: ({ loginToken, body }: { loginToken: string; body: tenancy.ExchangeAuthSessionRequest }) =>
