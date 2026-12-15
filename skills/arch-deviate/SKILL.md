@@ -41,15 +41,16 @@ has a condition for ending.
    `arch-check` refuses a deviation whose `adr` is anywhere else. Number
    the new record as one more than the highest numeric prefix present
    (`NNNN-<slug>.md`), except in a copy of the scaffold: a project whose
-   `docs/adr/` holds records under file names of
-   `../../scaffold/acme_root/docs/adr/`, most of them or all. The
+   `docs/adr/` holds most or all of the record file names of
+   `../../scaffold/acme_root/docs/adr/`. The
    scaffold itself is not a copy: its records stay below 1000. A copy's
    own records start at the first thousand above the highest number its
    scaffold holds (Records of Decisions): 1001 when that number is
    below 1000, 2001 when it is below 2000. The scaffold's records are
    the ones the copy's `scaffold` branch holds
    (`git ls-tree --name-only scaffold -- docs/adr/`, run in the
-   project's root), or, in a copy with no such branch, the ones under
+   project's root, with `origin/scaffold` in a clone that has no local
+   one), or, in a copy with neither branch, the ones under
    the file names of `../../scaffold/acme_root/docs/adr/`. Count only
    the prefixes at that first number or above, and take the first
    number when there is none. Refuse to write a path that already
