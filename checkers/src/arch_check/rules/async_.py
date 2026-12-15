@@ -1040,9 +1040,10 @@ def first_read(body: list[ast.AST], paths: Collection[str]) -> int | None:
                 )
                 if reads_content or passed:
                     uses.append(n.lineno)
-            elif isinstance(n, ast.For | ast.AsyncFor | ast.comprehension):
-                if isinstance(n.iter, ast.Name) and n.iter.id in names:
-                    uses.append(n.iter.lineno)
+            elif (
+                isinstance(n, ast.For | ast.AsyncFor | ast.comprehension) and isinstance(n.iter, ast.Name) and n.iter.id in names
+            ):
+                uses.append(n.iter.lineno)
         lines.append(min(uses) if uses else call.lineno)
     return min(lines) if lines else None
 
