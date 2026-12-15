@@ -5,8 +5,8 @@
 #     limactl start swe-benchmark
 #     limactl stop swe-benchmark
 #
-# That machine is the template. It stays stopped, and every run works
-# in a clone of it that the run makes and deletes. `runtime-config.yaml`
+# That machine is the template. It stays stopped, and every repeat of a
+# run works in a clone of it that the run makes and deletes. `runtime-config.yaml`
 # beside this file is the runtime config that drives it:
 #
 #     uv run benchmark/run.py --runtime vm --runtime-config benchmark/runtime/lima/runtime-config.yaml ...

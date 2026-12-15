@@ -184,13 +184,19 @@ uv run benchmark/run.py --scenario create-full-system --runtime-config benchmark
 ```
 
 The first three commands make the template, once. It stays stopped,
-and no run works in it. Every run starts on a machine of its own: the
-harness clones the template, starts the clone, runs in it, and deletes
-it when the run ends, whether the subject failed or the run was
-stopped. So a run starts on what the template holds and nothing an
-earlier run left: no container, volume, or network, no process, and no
-file. The clone is named `swe-benchmark-run-` and eight hex digits. The
-harness deletes that machine alone, never the template.
+and no run works in it. Every repeat of a run starts on a machine of
+its own: the harness clones the template, starts the clone, runs the
+repeat in it, and deletes it when the repeat ends, whether the subject
+failed or the run was stopped. So a repeat starts on what the template
+holds and nothing an earlier repeat or an earlier run left: no
+container, volume, network, or image, no process, and no file. A clone
+is named `swe-benchmark-run-` and eight hex digits, drawn for that
+clone. The harness deletes that machine alone, never the template.
+
+A run makes one clone more than it has repeats. It asks the first what
+only the machine can answer, such as its Claude Code's version, and
+deletes it before the first repeat, so no repeat works where anything
+ran before it.
 
 The machine is Ubuntu with Docker, Claude Code, and the tools a
 scaffolded tree needs, most at pinned versions. Nothing of this machine
@@ -202,19 +208,18 @@ A harness that is killed leaves its clone behind. `limactl list` shows
 it, and `limactl delete --force <its name>` removes it. A run whose
 machine cannot be cloned or started exits 4 before any subject runs.
 
-The repeats of one run share the run's machine. After each repeat, the
-harness removes every container, network, and volume the subject's
-Docker made, and each repeat works in a folder of its own. Anything
-else a repeat leaves in the machine stays for the run's next repeat: an
-image, a process in a session of its own, a file outside its folder. A
-changed template file takes a new template: `limactl delete
+A changed template file takes a new template: `limactl delete
 swe-benchmark`, then make it again.
 
 A runtime config that names no `clone`, `start`, and `delete` reaches a
-machine someone else started, and that machine persists between runs.
-There a run takes the machine alone, through the lock folder
-`<remote_workspace>/.lock`. A harness that dies leaves the lock behind:
-remove it once no run is using the machine.
+machine someone else started, and that machine persists between runs
+and between the repeats of one. There a run takes the machine alone,
+through the lock folder `<remote_workspace>/.lock`, and each repeat
+works in a folder of its own. After each repeat the harness removes
+every container, network, and volume the subject's Docker made.
+Anything else a repeat leaves there stays: an image, a process in a
+session of its own, a file outside its folder. A harness that dies
+leaves the lock behind: remove it once no run is using the machine.
 
 ## A subject in phases
 

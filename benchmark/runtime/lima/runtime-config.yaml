@@ -2,12 +2,13 @@
 #
 #     uv run benchmark/run.py --runtime vm --runtime-config benchmark/runtime/lima/runtime-config.yaml ...
 #
-# Every run works in a machine of its own. `swe-benchmark` is the
-# template: made once from `benchmark.yaml`, started once, and stopped.
-# A run clones it (`clone`), starts the clone (`start`), and deletes the
-# clone when it ends (`delete`). `{machine}` is the clone's name:
-# `machine`, a dash, and eight hex digits the run draws. No run starts
-# the template or changes it, and `delete` names the clone alone.
+# Every repeat of a run works in a machine of its own. `swe-benchmark`
+# is the template: made once from `benchmark.yaml`, started once, and
+# stopped. For each repeat a run clones it (`clone`), starts the clone
+# (`start`), and deletes the clone when the repeat ends (`delete`).
+# `{machine}` is the clone's name: `machine`, a dash, and eight hex
+# digits the run draws for that clone. No run starts the template or
+# changes it, and `delete` names the clone alone.
 # `--tty=false` keeps `limactl` from asking anything.
 #
 # `limactl shell` hands its words on as words. `--workdir /` keeps it

@@ -128,9 +128,9 @@ The arguments are one of:
    - `vm` runs the subject on another machine, which the runtime
      config reaches. Pass
      `--runtime-config benchmark/runtime/lima/runtime-config.yaml`,
-     which gives the run a clone of the stopped Lima machine
-     `swe-benchmark`, unless the prompt names another config. The
-     harness makes the clone and deletes it; this skill makes no
+     which gives each repeat of the run a clone of the stopped Lima
+     machine `swe-benchmark`, unless the prompt names another config.
+     The harness makes each clone and deletes it; this skill makes no
      machine and starts none. With no template to clone, the harness
      exits 4 before the subject runs or any provider is called. A
      machine that does not answer fails every repeat with a note, no
