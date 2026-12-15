@@ -1083,6 +1083,101 @@
         "title": "OrgView",
         "type": "object"
       },
+      "ReceivedInvitationPageView": {
+        "description": "One page of the open invitations sent to my verified address, in any\norg, newest first; `next_cursor` as on `UserPageView`.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReceivedInvitationView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReceivedInvitationPageView",
+        "type": "object"
+      },
+      "ReceivedInvitationView": {
+        "description": "An open invitation sent to the address my sign-in proved, in an org I\nmay hold no place in yet: the org by its name, the role I would get, and\nwho invited me, by the name and the address they have in that org.\n`expires_at` is when it can no longer be accepted.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By Email"
+          },
+          "invited_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By Name"
+          },
+          "org_id": {
+            "format": "uuid",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "common.json#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "org_name",
+          "role",
+          "invited_by_name",
+          "invited_by_email",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "ReceivedInvitationView",
+        "type": "object"
+      },
       "RetentionView": {
         "description": "How long this deployment keeps what a person deletes, so a client\nsays it and never writes the number itself. A deleted org's rows are\nkept `org_days`, then purged; the database's backups hold what was\ndeleted or purged `backup_days` more. `backup_days` is null where the\ndeployment keeps no backups.",
         "properties": {
@@ -2956,6 +3051,206 @@
           }
         },
         "summary": "Finish Device Sign In",
+        "tags": [
+          "tenancy"
+        ]
+      }
+    },
+    "/v1/auth/invitations": {
+      "get": {
+        "description": "The open invitations sent to the address my sign-in proved, in any\norg; none for a credential whose sign-in proved no address.",
+        "operationId": "list_my_invitations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-app",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivedInvitationPageView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "common.json#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List My Invitations",
+        "tags": [
+          "tenancy"
+        ]
+      }
+    },
+    "/v1/auth/invitations/{invitation_id}/accept": {
+      "post": {
+        "description": "The place the invitation gives me, which `POST /v1/auth/sessions`\nenters; `404 not_found` for one sent to another address, and `409\ninvitation_closed` for one revoked or expired.",
+        "operationId": "accept_my_invitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-app",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-app-version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipChoiceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "common.json#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept My Invitation",
         "tags": [
           "tenancy"
         ]
@@ -5741,7 +6036,7 @@
   },
   "tags": [
     {
-      "description": "Tenancy: who a caller is, and the org it acts in.\n\n- **Sign-in.** Start a sign-in at the identity provider, WorkOS AuthKit,\n  for this environment's portal callback, and finish it with the code the\n  browser brought back, which the API exchanges server-side; a person\n  nobody knew is signed up by it, with their personal org\n  (`/v1/auth/sign-in`, `/v1/auth/callback`). Start and finish a device\n  sign-in for the command line (`/v1/auth/device`,\n  `/v1/auth/device/token`). Start and finish an operator's device sign-in\n  at the operators' own identity-provider project, whose poll answers an\n  operator token (`/v1/auth/operator/device`,\n  `/v1/auth/operator/device/token`, ADR 0109). List my places; exchange\n  the login, once, or switch an auth session, for an auth session in one\n  org; sign out (`/v1/auth/memberships`, `/v1/auth/sessions`,\n  `/v1/auth/logout`). The sign-out ends the credential presented,\n  whichever a person holds: an auth session, a login, or an operator\n  token; an API key has none and is `401`. It takes an optional\n  `return_to`, one of this environment's `ACME_SIGN_OUT_RETURN_URIS`, and\n  answers the row it ended with `provider_logout_url`: WorkOS's logout\n  for the AuthKit session the sign-in left in the browser, or null when\n  there is none (the device sign-in, an operator token, a login the local\n  mint made). No route signs a person in by address: on every stack a\n  login comes from the provider's code or a confirmed device, and the\n  local mint is a command, never a route (ADR 0104).\n- **Me.** The current org, my user, my identity, and my display name; a\n  new team org I own (`/v1/orgs/current`, `/v1/me`, `/v1/me/identity`,\n  `/v1/orgs`).\n- **Delete my account.** From an auth session, with the account's email\n  typed to confirm: the account goes at once, in every org, and the\n  answer names the identity provider's logout, as a sign-out does. `409\n  last_owner` names each team org the person is the last owner of, in the\n  envelope's `last_owner.orgs`; `403 operator_role_held` refuses an\n  operator (`POST /v1/me/deletion`, ADR 0041).\n- **Delete this organization.** From an owner's auth session, with the\n  org's name typed to confirm: everyone in the team org loses it at once,\n  and the answer carries the owner's new auth session in their personal\n  org. `403 not_authorized` refuses an admin, a member, and an API key;\n  `409 personal_org_fixed` refuses a personal org\n  (`POST /v1/orgs/current/deletion`, ADR 0042).\n- **Members.** The org's members and their roles a page at a time, a\n  member's role, removing a member (`/v1/users`, `/v1/memberships`,\n  `/v1/memberships/{user_id}`).\n- **Invitations and single sign-on.** Invite a person by email with a\n  role, under an Idempotency-Key; the identity provider sends the email.\n  The org's pending invitations a page at a time, sending one again,\n  revoking one. A short-lived link to the provider's admin portal, where\n  an owner or an admin of a team org sets up single sign-on or proves a\n  domain (`/v1/invitations`, `/v1/invitations/{invitation_id}/resend`,\n  `/v1/invitations/{invitation_id}`, `/v1/orgs/current/sso-link`).\n- **Credentials.** My live auth sessions and revoking one; the org's API\n  keys, creating one, revoking one (`/v1/auth/sessions`, `/v1/api-keys`).\n- **Flags.** The session's flags that a client reads to decide what it\n  shows, under an entity tag, so a client that asks again with it is\n  answered `304` until a value changes (`/v1/flags`).\n- **The identity provider's deliveries.** Outside `/v1`, since their\n  shape is the provider's (`routers/webhooks.py`, `/webhooks/identity`,\n  and the operators' project's at `/webhooks/identity/operators`).\n- **The operator plane.** For an identity on the operator allowlist,\n  across every org: create an org with its owner, add a member, read an\n  org and its members, list every org a page at a time, delete a team org\n  as its owner does (closed for everyone in it at once; the worker ends\n  its providers and then deletes it; a personal org is refused), and read\n  the system's size: the tenant count, the user count, and the change\n  events of twenty-four hours, as the maintenance worker last counted\n  them, with the moment it did (`404` before its first count; the route\n  counts nothing) (`/v1/admin/orgs`, `/v1/admin/orgs/{org_id}`,\n  `/v1/admin/orgs/{org_id}/members`, `/v1/admin/size`). An org's change\n  events and its work are their own namespaces' operator routes, under the\n  same plane. The plane's routes take OperatorContext and cannot reach a\n  tenant manager, because no TenantContext exists on this path. A read\n  needs the read permission of the allowlist entry and a write the write\n  one; the manager decides, and a refusal is the same `not_authorized` a\n  viewer's write gets. The creating routes run under the operator's\n  idempotency record, keyed like every other creating route. Every read\n  and write takes an operator token (`OperatorCtx`): a sign-in, an auth\n  session, or an API key is `401 not_authenticated`. A person's token\n  comes from the operators' device sign-in, one permission and an hour at\n  most. An operator lists their own live tokens and revokes one by its\n  id, refused from its next request; another operator's is `404`\n  (`GET /v1/admin/me/tokens`, `DELETE /v1/admin/me/tokens/{token_id}`,\n  ADR 0068).\n\nEvery function is one call into the tenancy service, or, on the operator\nplane, the operator service.",
+      "description": "Tenancy: who a caller is, and the org it acts in.\n\n- **Sign-in.** Start a sign-in at the identity provider, WorkOS AuthKit,\n  for this environment's portal callback, and finish it with the code the\n  browser brought back, which the API exchanges server-side; a person\n  nobody knew is signed up by it, with their personal org\n  (`/v1/auth/sign-in`, `/v1/auth/callback`). Start and finish a device\n  sign-in for the command line (`/v1/auth/device`,\n  `/v1/auth/device/token`). Start and finish an operator's device sign-in\n  at the operators' own identity-provider project, whose poll answers an\n  operator token (`/v1/auth/operator/device`,\n  `/v1/auth/operator/device/token`, ADR 0109). List my places; exchange\n  the login, once, or switch an auth session, for an auth session in one\n  org; sign out (`/v1/auth/memberships`, `/v1/auth/sessions`,\n  `/v1/auth/logout`). List the open invitations sent to the address my\n  sign-in proved, in any org, each with its org's name, its role, and who\n  invited me, and accept one, signed in, with no link: the answer is the\n  place, which the exchange enters (`/v1/auth/invitations`,\n  `/v1/auth/invitations/{invitation_id}/accept`). The sign-out ends the credential presented,\n  whichever a person holds: an auth session, a login, or an operator\n  token; an API key has none and is `401`. It takes an optional\n  `return_to`, one of this environment's `ACME_SIGN_OUT_RETURN_URIS`, and\n  answers the row it ended with `provider_logout_url`: WorkOS's logout\n  for the AuthKit session the sign-in left in the browser, or null when\n  there is none (the device sign-in, an operator token, a login the local\n  mint made). No route signs a person in by address: on every stack a\n  login comes from the provider's code or a confirmed device, and the\n  local mint is a command, never a route (ADR 0104).\n- **Me.** The current org, my user, my identity, and my display name; a\n  new team org I own (`/v1/orgs/current`, `/v1/me`, `/v1/me/identity`,\n  `/v1/orgs`).\n- **Delete my account.** From an auth session, with the account's email\n  typed to confirm: the account goes at once, in every org, and the\n  answer names the identity provider's logout, as a sign-out does. `409\n  last_owner` names each team org the person is the last owner of, in the\n  envelope's `last_owner.orgs`; `403 operator_role_held` refuses an\n  operator (`POST /v1/me/deletion`, ADR 0041).\n- **Delete this organization.** From an owner's auth session, with the\n  org's name typed to confirm: everyone in the team org loses it at once,\n  and the answer carries the owner's new auth session in their personal\n  org. `403 not_authorized` refuses an admin, a member, and an API key;\n  `409 personal_org_fixed` refuses a personal org\n  (`POST /v1/orgs/current/deletion`, ADR 0042).\n- **Members.** The org's members and their roles a page at a time, a\n  member's role, removing a member (`/v1/users`, `/v1/memberships`,\n  `/v1/memberships/{user_id}`).\n- **Invitations and single sign-on.** Invite a person by email with a\n  role, under an Idempotency-Key; the identity provider sends the email.\n  The org's pending invitations a page at a time, sending one again,\n  revoking one. A short-lived link to the provider's admin portal, where\n  an owner or an admin of a team org sets up single sign-on or proves a\n  domain (`/v1/invitations`, `/v1/invitations/{invitation_id}/resend`,\n  `/v1/invitations/{invitation_id}`, `/v1/orgs/current/sso-link`).\n- **Credentials.** My live auth sessions and revoking one; the org's API\n  keys, creating one, revoking one (`/v1/auth/sessions`, `/v1/api-keys`).\n- **Flags.** The session's flags that a client reads to decide what it\n  shows, under an entity tag, so a client that asks again with it is\n  answered `304` until a value changes (`/v1/flags`).\n- **The identity provider's deliveries.** Outside `/v1`, since their\n  shape is the provider's (`routers/webhooks.py`, `/webhooks/identity`,\n  and the operators' project's at `/webhooks/identity/operators`).\n- **The operator plane.** For an identity on the operator allowlist,\n  across every org: create an org with its owner, add a member, read an\n  org and its members, list every org a page at a time, delete a team org\n  as its owner does (closed for everyone in it at once; the worker ends\n  its providers and then deletes it; a personal org is refused), and read\n  the system's size: the tenant count, the user count, and the change\n  events of twenty-four hours, as the maintenance worker last counted\n  them, with the moment it did (`404` before its first count; the route\n  counts nothing) (`/v1/admin/orgs`, `/v1/admin/orgs/{org_id}`,\n  `/v1/admin/orgs/{org_id}/members`, `/v1/admin/size`). An org's change\n  events and its work are their own namespaces' operator routes, under the\n  same plane. The plane's routes take OperatorContext and cannot reach a\n  tenant manager, because no TenantContext exists on this path. A read\n  needs the read permission of the allowlist entry and a write the write\n  one; the manager decides, and a refusal is the same `not_authorized` a\n  viewer's write gets. The creating routes run under the operator's\n  idempotency record, keyed like every other creating route. Every read\n  and write takes an operator token (`OperatorCtx`): a sign-in, an auth\n  session, or an API key is `401 not_authenticated`. A person's token\n  comes from the operators' device sign-in, one permission and an hour at\n  most. An operator lists their own live tokens and revokes one by its\n  id, refused from its next request; another operator's is `404`\n  (`GET /v1/admin/me/tokens`, `DELETE /v1/admin/me/tokens/{token_id}`,\n  ADR 0068).\n\nEvery function is one call into the tenancy service, or, on the operator\nplane, the operator service.",
       "name": "tenancy"
     }
   ]

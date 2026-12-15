@@ -5,7 +5,7 @@ The manager asks storage for one row more than the page and keeps it out, so
 from acme.om.base import OmBase
 from acme.om.tenancy.types.api_key import ApiKey
 from acme.om.tenancy.types.auth_session import AuthSession
-from acme.om.tenancy.types.invitation import Invitation
+from acme.om.tenancy.types.invitation import Invitation, ReceivedInvitation
 from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.org import Org
@@ -42,6 +42,14 @@ class OrgMembershipPage(OmBase):
 
 class InvitationPage(OmBase):
     items: tuple[Invitation, ...]
+    has_more: bool
+
+
+class ReceivedInvitationPage(OmBase):
+    """The open invitations sent to one verified address, across tenants,
+    newest first."""
+
+    items: tuple[ReceivedInvitation, ...]
     has_more: bool
 
 

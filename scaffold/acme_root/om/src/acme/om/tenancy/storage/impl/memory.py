@@ -4,7 +4,7 @@ from uuid import UUID
 
 from acme.om.base import EMPTY_UUID
 from acme.om.context import CredentialKind, Role
-from acme.om.exceptions import Conflict, NotFound, UniqueKeyTaken
+from acme.om.exceptions import Conflict, InvitationClosed, NotFound, UniqueKeyTaken
 from acme.om.idempotency.storage import AttemptFenceInterface
 from acme.om.outbox.storage import OutboxLandingInterface
 from acme.om.outbox.types.row import OutboxRow
@@ -15,7 +15,7 @@ from acme.om.tenancy.storage import TenancyStorageInterface
 from acme.om.tenancy.types.api_key import ApiKey
 from acme.om.tenancy.types.auth_session import AuthSession
 from acme.om.tenancy.types.identity import Identity
-from acme.om.tenancy.types.invitation import Invitation, InvitationState
+from acme.om.tenancy.types.invitation import Invitation, InvitationState, ReceivedInvitation
 from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.org import Org
@@ -321,8 +321,7 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
             if user.id in self._users or membership.id in self._memberships:
                 raise UniqueKeyTaken(f"{user.id} or {membership.id} is already written")
             if invitation is not None:
-                if self._get(self._invitations, org_id, invitation.id) is None:
-                    raise NotFound(f"invitation {invitation.id} is not in {org_id}")
+                self._require_invitation_pending(org_id, invitation)
                 self._require_invitation_free(org_id, invitation)
             if identity is not None:
                 self._identities[identity.id] = identity
@@ -857,12 +856,61 @@ class TenancyStorageMemoryImpl(MemoryStorageBase, TenancyStorageInterface):
             newest_first = [i for i in newest_first if is_after_newest_first(i.id, after)]
         return newest_first[:limit]
 
+    async def read_open_invitations_by_email(
+        self, email: str, now: datetime, after: UUID | None, limit: int
+    ) -> list[ReceivedInvitation]:
+        found: list[ReceivedInvitation] = []
+        for org_id, invitation in self._rows_across_tenants(self._invitations)[::-1]:
+            if invitation.email != fold_email(email) or not invitation.open_at(now):
+                continue
+            if after is not None and not is_after_newest_first(invitation.id, after):
+                continue
+            org = self._get(self._orgs, org_id, org_id)
+            if org is None or org.deleted_at is not None:
+                continue
+            inviter = self._get(self._users, org_id, invitation.created_by)
+            found.append(
+                ReceivedInvitation(
+                    id=invitation.id,
+                    org_id=org_id,
+                    org_name=org.name,
+                    role=invitation.role,
+                    invited_by_name=None if inviter is None else inviter.display_name,
+                    invited_by_email=None if inviter is None else inviter.email,
+                    expires_at=invitation.expires_at,
+                    created_at=invitation.created_at,
+                )
+            )
+        return found[:limit]
+
+    async def read_invitation_by_email(
+        self, invitation_id: UUID, email: str
+    ) -> tuple[UUID, Invitation] | None:
+        found = self._invitations.get(invitation_id)
+        if found is None or found[1].email != fold_email(email):
+            return None
+        return found
+
     async def write_invitation(
-        self, org_id: UUID, invitation: Invitation, outbox_rows: tuple[OutboxRow, ...] = ()
+        self,
+        org_id: UUID,
+        invitation: Invitation,
+        outbox_rows: tuple[OutboxRow, ...] = (),
+        *,
+        while_pending: bool = False,
     ) -> None:
         async with self._lock:
+            if while_pending:
+                self._require_invitation_pending(org_id, invitation)
             self._require_invitation_free(org_id, invitation)
             self._put(self._invitations, org_id, invitation, outbox_rows)
+
+    def _require_invitation_pending(self, org_id: UUID, invitation: Invitation) -> None:
+        stored = self._get(self._invitations, org_id, invitation.id)
+        if stored is None:
+            raise NotFound(f"invitation {invitation.id} is not in {org_id}")
+        if stored.state is not InvitationState.PENDING:
+            raise InvitationClosed(f"the invitation is {stored.state.value}")
 
     def _require_invitation_free(self, org_id: UUID, invitation: Invitation) -> None:
         # uq_invitations_provider_invitation_id, across every tenant.

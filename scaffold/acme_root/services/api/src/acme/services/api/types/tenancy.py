@@ -357,6 +357,30 @@ class InvitationPageView(View):
     next_cursor: str | None
 
 
+class ReceivedInvitationView(View):
+    """An open invitation sent to the address my sign-in proved, in an org I
+    may hold no place in yet: the org by its name, the role I would get, and
+    who invited me, by the name and the address they have in that org.
+    `expires_at` is when it can no longer be accepted."""
+
+    id: UUID
+    org_id: UUID
+    org_name: str
+    role: Role
+    invited_by_name: str | None
+    invited_by_email: str | None
+    expires_at: datetime
+    created_at: datetime
+
+
+class ReceivedInvitationPageView(View):
+    """One page of the open invitations sent to my verified address, in any
+    org, newest first; `next_cursor` as on `UserPageView`."""
+
+    items: list[ReceivedInvitationView]
+    next_cursor: str | None
+
+
 class SsoLinkRequest(RequestBody):
     """What the identity provider's admin portal opens on: the single sign-on
     connection (`sso`) or the org's domains (`domain_verification`), and the

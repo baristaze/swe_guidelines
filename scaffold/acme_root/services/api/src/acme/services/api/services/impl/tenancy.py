@@ -38,6 +38,8 @@ from acme.services.api.types.tenancy import (
     OperatorDeviceTokenRequest,
     OrgDeletedView,
     OrgView,
+    ReceivedInvitationPageView,
+    ReceivedInvitationView,
     RetentionView,
     SignedOutView,
     SignInCallbackRequest,
@@ -155,6 +157,25 @@ class TenancyServiceImpl(TenancyServiceInterface):
                 else None
             ),
         )
+
+    async def get_identity_invitations(
+        self, ictx: IdentityContext, cursor: str | None, limit: int
+    ) -> ReceivedInvitationPageView:
+        limit = clamp_limit(limit)
+        after = decode_cursor("identity-invitations", cursor) if cursor else None
+        page = await self._tenancy.sign_in.get_identity_invitations(ictx, after, limit)
+        return ReceivedInvitationPageView(
+            items=[ReceivedInvitationView.model_validate(i) for i in page.items],
+            next_cursor=(
+                encode_cursor("identity-invitations", page.items[-1].id) if page.has_more else None
+            ),
+        )
+
+    async def accept_invitation(
+        self, ictx: IdentityContext, invitation_id: UUID
+    ) -> MembershipChoiceView:
+        place = await self._tenancy.sign_in.accept_invitation(ictx, invitation_id)
+        return MembershipChoiceView.model_validate(place)
 
     async def logout(self, ictx: IdentityContext, body: LogoutRequest | None) -> SignedOutView:
         signed_out = await self._tenancy.sign_in.logout(ictx, body.return_to if body else None)

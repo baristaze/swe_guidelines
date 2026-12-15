@@ -20,6 +20,7 @@ from acme.client.types.tenancy import (
     OperatorTokenView,
     OperatorView,
     OrgView,
+    ReceivedInvitationPageView,
     SignedOutView,
     SignInStartView,
     SsoLinkView,
@@ -130,6 +131,24 @@ class TenancyCalls(Transport):
             params["cursor"] = cursor
         body = await self.request("GET", "/v1/auth/memberships", params=params)
         return MembershipChoicePageView.model_validate(body)
+
+    async def my_invitations(
+        self, *, cursor: str | None = None, limit: int = LIMIT_MAX
+    ) -> ReceivedInvitationPageView:
+        """The open invitations sent to the signed-in person's verified
+        address, in any org, with the credential the client holds."""
+        params: dict[str, Any] = {"limit": limit}
+        if cursor:
+            params["cursor"] = cursor
+        body = await self.request("GET", "/v1/auth/invitations", params=params)
+        return ReceivedInvitationPageView.model_validate(body)
+
+    async def accept_my_invitation(self, invitation_id: UUID) -> MembershipChoiceView:
+        """Accepts one of them; the answer is the person's place in its org,
+        which `switch` takes. Accepted once, so it carries no idempotency
+        key: the accept again answers the same place."""
+        answer = await self.request("POST", f"/v1/auth/invitations/{invitation_id}/accept")
+        return MembershipChoiceView.model_validate(answer)
 
     async def every_membership(self, limit: int = LIMIT_MAX) -> list[MembershipChoiceView]:
         """Every place, page after page, as `every_user` reads the members."""

@@ -11,7 +11,13 @@ import pytest
 
 from acme.om.base import new_id, utcnow
 from acme.om.context import Role
-from acme.om.exceptions import NotFound, RowDeleted, TenantMismatch, UniqueKeyTaken
+from acme.om.exceptions import (
+    InvitationClosed,
+    NotFound,
+    RowDeleted,
+    TenantMismatch,
+    UniqueKeyTaken,
+)
 from acme.om.outbox.storage import OutboxStorageInterface
 from acme.om.tenancy.storage import TenancyStorageInterface
 from acme.om.tenancy.types.invitation import InvitationState
@@ -507,6 +513,80 @@ class TenancyMembersStorageContract(TenancyStorageFixtures):
             )
         assert await storage.read_invitation(org.id, invitation.id) == invitation
 
+    async def test_the_open_invitations_of_an_address_are_read_across_tenants(
+        self, storage: TenancyStorageInterface
+    ) -> None:
+        """What the person an address belongs to reads before they hold a
+        place: the open ones sent to that address, in every living org, with
+        the org's name and the inviter as the org names them, and never one
+        sent to another address."""
+        ajax, bolt, cove, gone = (
+            make_org("Ajax"),
+            make_org("Bolt"),
+            make_org("Cove"),
+            make_org("Gone"),
+        )
+        for org in (ajax, bolt, cove):
+            await storage.write_org(org.id, org)
+        await storage.write_org(gone.id, gone.model_copy(update={"deleted_at": utcnow()}))
+        inviter = make_user(make_identity().id, "ann@ajax.example")
+        await storage.write_user(ajax.id, inviter)
+        email = f"{new_id().hex[-12:]}@mail.example"
+        in_ajax = make_invitation(email, Role.ADMIN).model_copy(update={"created_by": inviter.id})
+        in_bolt = make_invitation(email, Role.VIEWER)
+        other = make_invitation(f"zed-{email}")
+        expired = make_invitation(email, expires_in=timedelta(minutes=-1))
+        revoked = make_invitation(email).model_copy(update={"state": InvitationState.REVOKED})
+        in_gone = make_invitation(email)
+        await storage.write_invitation(ajax.id, in_ajax)
+        await storage.write_invitation(bolt.id, in_bolt)
+        await storage.write_invitation(cove.id, other)
+        await storage.write_invitation(cove.id, expired)
+        await storage.write_invitation(ajax.id, revoked)
+        await storage.write_invitation(gone.id, in_gone)
+
+        now = utcnow()
+        found = await storage.read_open_invitations_by_email(email.upper(), now, None, 10)
+        assert [(i.id, i.org_id, i.org_name, i.role) for i in found] == [
+            (in_bolt.id, bolt.id, "Bolt", Role.VIEWER),
+            (in_ajax.id, ajax.id, "Ajax", Role.ADMIN),
+        ], "the open ones of the address in living orgs, newest first"
+        assert (found[1].invited_by_name, found[1].invited_by_email) == (
+            inviter.display_name,
+            inviter.email,
+        )
+        assert (found[0].invited_by_name, found[0].invited_by_email) == (None, None)
+        assert (found[1].expires_at, found[1].created_at) == (
+            in_ajax.expires_at,
+            in_ajax.created_at,
+        )
+        # The bound and the cursor cut at the same rows in both impls.
+        first = await storage.read_open_invitations_by_email(email, now, None, 1)
+        assert first == found[:1]
+        assert (
+            await storage.read_open_invitations_by_email(email, now, first[0].id, 10) == found[1:]
+        )
+        theirs = await storage.read_open_invitations_by_email(f"zed-{email}", now, None, 10)
+        assert [i.id for i in theirs] == [other.id]
+
+    async def test_an_invitation_is_found_across_tenants_by_its_address_alone(
+        self, storage: TenancyStorageInterface
+    ) -> None:
+        org = make_org()
+        email = f"{new_id().hex[-12:]}@mail.example"
+        invitation = make_invitation(email)
+        closed = make_invitation(email).model_copy(update={"state": InvitationState.REVOKED})
+        other = make_invitation(f"zed-{email}")
+        for row in (invitation, closed, other):
+            await storage.write_invitation(org.id, row)
+        assert await storage.read_invitation_by_email(invitation.id, email.upper()) == (
+            org.id,
+            invitation,
+        )
+        assert await storage.read_invitation_by_email(closed.id, email) == (org.id, closed)
+        assert await storage.read_invitation_by_email(other.id, email) is None
+        assert await storage.read_invitation_by_email(new_id(), email) is None
+
     async def test_pending_invitations_list_newest_first_after_a_cursor(
         self, storage: TenancyStorageInterface
     ) -> None:
@@ -580,3 +660,60 @@ class TenancyMembersStorageContract(TenancyStorageFixtures):
         )
         assert await storage.read_user(org.id, dan.id) == dan
         assert await storage.read_invitation(org.id, invitation.id) == accepted
+
+    async def test_an_invitation_closed_since_it_was_read_lands_no_member(
+        self, storage: TenancyStorageInterface
+    ) -> None:
+        """The accept writes only while the stored row is pending: a revoke
+        that lands between the caller's read and its write leaves the
+        invitation revoked and no member, and a revoke after an accept is
+        refused the same way."""
+        org = make_org()
+        await storage.write_org(org.id, org)
+        invitation = make_invitation("dan@example.test", Role.ADMIN)
+        await storage.write_invitation(org.id, invitation)
+        newcomer = make_identity("dan@example.test")
+        dan = make_user(newcomer.id, newcomer.email)
+        # The caller read it pending, and built the accepted row from that.
+        accepted = invitation.model_copy(
+            update={"state": InvitationState.ACCEPTED, "accepted_user_id": dan.id}
+        )
+        revoked = invitation.model_copy(update={"state": InvitationState.REVOKED})
+        await storage.write_invitation(org.id, revoked, while_pending=True)
+        with pytest.raises(InvitationClosed):
+            await storage.create_member(
+                org.id,
+                dan,
+                make_membership(dan.id, Role.ADMIN),
+                (make_user_row(org.id, dan),),
+                newcomer,
+                invitation=accepted,
+            )
+        assert await storage.read_invitation(org.id, invitation.id) == revoked
+        assert await storage.read_identity(newcomer.id) is None
+        assert await storage.read_user(org.id, dan.id) is None
+        assert await storage.read_membership_for_user(org.id, dan.id) is None
+
+        # The other order: the accept landed, and the revoke reads it closed.
+        second = make_invitation("eve@example.test")
+        await storage.write_invitation(org.id, second)
+        person = make_identity("eve@example.test")
+        eve = make_user(person.id, person.email)
+        taken = second.model_copy(
+            update={"state": InvitationState.ACCEPTED, "accepted_user_id": eve.id}
+        )
+        await storage.create_member(
+            org.id,
+            eve,
+            make_membership(eve.id),
+            (make_user_row(org.id, eve),),
+            person,
+            invitation=taken,
+        )
+        late = second.model_copy(update={"state": InvitationState.REVOKED})
+        with pytest.raises(InvitationClosed):
+            await storage.write_invitation(org.id, late, while_pending=True)
+        assert await storage.read_invitation(org.id, second.id) == taken
+        # Another tenant's invitation is not closed from here.
+        with pytest.raises(NotFound):
+            await storage.write_invitation(make_org("Other").id, late, while_pending=True)
