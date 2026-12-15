@@ -30,7 +30,7 @@
   member and a viewer; a blank name, or one longer than a new org's may
   be, is `422`. The change is announced as `tenancy.org.updated`, so
   every client that shows the org reads its name again
-  (`PATCH /v1/orgs/current`).
+  (`PATCH /v1/orgs/current`, ADR 0111).
 - **Delete my account.** From an auth session, with the account's email
   typed to confirm: the account goes at once, in every org, and the
   answer names the identity provider's logout, as a sign-out does. `409

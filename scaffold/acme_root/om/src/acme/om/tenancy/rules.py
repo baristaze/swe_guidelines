@@ -1,6 +1,6 @@
 """Pure rules of the tenancy namespace: credential parsing, hashing, the
 role-to-permission tables and the role cap, who a single sign-on admits,
-a person's time zone, where a list cursor cuts, and what an account's or
+a person's time zone, an org's name, where a list cursor cuts, and what an account's or
 an org's deletion asks. Values in, values out; no clock,
 no storage, no settings. Both storage impls call the cursor rules; the
 relational one spells them in SQL and names the rule it mirrors."""
