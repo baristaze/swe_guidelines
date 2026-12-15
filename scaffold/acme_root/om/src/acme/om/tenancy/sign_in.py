@@ -10,10 +10,11 @@ from acme.om.tenancy.types.issued import (
     IssuedAuthSession,
     IssuedLogin,
     IssuedOperatorToken,
+    OrgMembership,
     SignedOut,
     SignInStart,
 )
-from acme.om.tenancy.types.page import OrgMembershipPage
+from acme.om.tenancy.types.page import OrgMembershipPage, ReceivedInvitationPage
 
 
 class TenancySignInManagerInterface(ABC):
@@ -165,6 +166,46 @@ class TenancySignInManagerInterface(ABC):
         role, the same choice a sign-in answers with; by user id, a page at a
         time as `TenancyMembersManagerInterface.get_users` pages. Deleted orgs
         and ended memberships are not listed. An operator token lists nothing (InvalidCredential)."""
+        ...
+
+    @abstractmethod
+    @transition
+    async def get_identity_invitations(
+        self, ictx: IdentityContext, after: UUID | None, limit: int
+    ) -> ReceivedInvitationPage:
+        """System-internal: no tenant is chosen, so the list is the identity's.
+        The open invitations sent to the address the identity's sign-in
+        proved, in any org: each its org's name, its role, and who invited
+        the person, newest first, a page at a time as
+        `TenancyMembersManagerInterface.get_invitations` pages. Only the open
+        ones: pending, not expired, of a living org. The address is the
+        identity's own, read off its row and never taken from the caller, so
+        an invitation sent to another address is never listed. An identity
+        whose address no sign-in proved (it is linked to no subject at the
+        provider) lists nothing. An operator token lists nothing
+        (InvalidCredential)."""
+        ...
+
+    @abstractmethod
+    @transition
+    async def accept_invitation(self, ictx: IdentityContext, invitation_id: UUID) -> OrgMembership:
+        """System-internal: no tenant is chosen, and the invitation names one.
+        The person accepts an invitation sent to the address their sign-in
+        proved, signed in, with no link. The membership lands as a sign-in
+        through the link lands it, through the same create and the org's
+        gate: with the invitation's role, recorded as the inviter's, and the
+        invitation accepted in the same commit. A person who is a member
+        already keeps their place and the invitation closes. The provider's
+        link is revoked after. The answer is the place, which
+        `exchange_login` enters.
+
+        Accepting it again answers the place it made and writes nothing.
+        NotFound for an invitation sent to another address, for any
+        invitation when no sign-in proved the identity's address, and for
+        one of a deleted org; InvitationClosed for one revoked, expired, or
+        accepted into a place that ended; MembershipLimitReached for a
+        person at their own bound of orgs, and the invitation stays pending.
+        An operator token accepts nothing (InvalidCredential)."""
         ...
 
     @abstractmethod

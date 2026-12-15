@@ -37,7 +37,7 @@ from acme.om.tenancy.storage.tables.users import Users
 from acme.om.tenancy.types.api_key import ApiKey
 from acme.om.tenancy.types.auth_session import AuthSession
 from acme.om.tenancy.types.identity import Identity
-from acme.om.tenancy.types.invitation import Invitation, InvitationState
+from acme.om.tenancy.types.invitation import Invitation, InvitationState, ReceivedInvitation
 from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.org import Org
@@ -1070,6 +1070,74 @@ class TenancyStoragePostgresImpl(PgStorageBase, TenancyStorageInterface):
         async with self._session_for(stmt, org_id=org_id) as session:
             result = await session.execute(stmt)
             return [to_model(row, Invitation) for row in result.scalars()]
+
+    async def read_open_invitations_by_email(
+        self, email: str, now: datetime, after: UUID | None, limit: int
+    ) -> list[ReceivedInvitation]:
+        # One statement over three tables of the core role, in the system
+        # scope: the address is the fence, and ix_invitations_email serves
+        # it. Mirrors `is_after_newest_first`.
+        stmt = (
+            select(
+                Invitations.id,
+                Invitations.org_id,
+                Orgs.name,
+                Invitations.role,
+                Users.display_name,
+                Users.email,
+                Invitations.expires_at,
+                Invitations.created_at,
+            )
+            .join(Orgs, (Orgs.org_id == Invitations.org_id) & (Orgs.id == Invitations.org_id))
+            .outerjoin(
+                Users,
+                (Users.org_id == Invitations.org_id) & (Users.id == Invitations.created_by),
+            )
+            .where(
+                Invitations.email == fold_email(email),
+                Invitations.state == InvitationState.PENDING.value,
+                Invitations.expires_at > now,
+                Orgs.deleted_at.is_(None),
+            )
+            .order_by(Invitations.id.desc())
+            .limit(limit)
+        )
+        if after is not None:
+            stmt = stmt.where(Invitations.id < after)
+        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
+            result = await session.execute(stmt)
+            return [
+                ReceivedInvitation(
+                    id=invitation_id,
+                    org_id=org_id,
+                    org_name=org_name,
+                    role=Role(role),
+                    invited_by_name=inviter_name,
+                    invited_by_email=inviter_email,
+                    expires_at=expires_at,
+                    created_at=created_at,
+                )
+                for (
+                    invitation_id,
+                    org_id,
+                    org_name,
+                    role,
+                    inviter_name,
+                    inviter_email,
+                    expires_at,
+                    created_at,
+                ) in result.tuples()
+            ]
+
+    async def read_invitation_by_email(
+        self, invitation_id: UUID, email: str
+    ) -> tuple[UUID, Invitation] | None:
+        stmt = select(Invitations).where(
+            Invitations.id == invitation_id, Invitations.email == fold_email(email)
+        )
+        async with self._session_for(stmt, org_id=EMPTY_UUID) as session:
+            row = (await session.execute(stmt)).scalar_one_or_none()
+            return None if row is None else (row.org_id, to_model(row, Invitation))
 
     async def write_invitation(
         self, org_id: UUID, invitation: Invitation, outbox_rows: tuple[OutboxRow, ...] = ()

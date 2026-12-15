@@ -43,6 +43,8 @@ from acme.om.outbox.impl.relay import OutboxRelayImpl
 from acme.om.outbox.storage.impl.memory import OutboxStorageMemoryImpl
 from acme.om.root import build_tenancy
 from acme.om.tenancy import TenancyManagerInterface
+from acme.om.tenancy.impl import sign_in as sign_in_impl
+from acme.om.tenancy.impl.creates import add_member_to
 from acme.om.tenancy.impl.manager import TenancyOptions
 from acme.om.tenancy.rules import email_digest, permissions_of, pkce_challenge
 from acme.om.tenancy.storage.impl.memory import TenancyStorageMemoryImpl
@@ -591,6 +593,176 @@ async def test_a_member_accepting_an_invitation_keeps_their_place(
     # A member with an invitation to their address pending: the invitations
     # are read, and the organization is not.
     assert calls == {"accepted_invitation": 1}
+
+
+# A signed-in person's own invitations.
+
+
+async def team_owner(
+    manager: TenancyManagerInterface, name: str, slug: str, email: str
+) -> TenantContext:
+    _, org = await manager.bootstrap(request(), name, slug, email, name + " Owner")
+    return await enter(manager, await provider_login(manager, email), org.id)
+
+
+async def proven(manager: TenancyManagerInterface, email: str) -> IdentityContext:
+    """The identity stage of a person who signed in through the provider,
+    which verified their address, with no invitation's link."""
+    login = await provider_login(manager, email)
+    return await manager.authenticate_login(request(), login.token)
+
+
+async def test_a_person_reads_the_open_invitations_sent_to_their_verified_address(
+    manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
+) -> None:
+    """Across orgs, at the identity stage: each with its org's name, its
+    role, and who invited them, and never one sent to another address."""
+    ann = await team_owner(manager, "Ajax", "ajax", "ann@ajax.example")
+    dan = await team_owner(manager, "Bolt", "bolt", "dan@bolt.example")
+    eve = await team_owner(manager, "Cove", "cove", "eve@cove.example")
+    in_ajax = await manager.members.invite_member(ann, "Bob@Mail.example", Role.ADMIN)
+    in_bolt = await manager.members.invite_member(dan, "bob@mail.example", Role.VIEWER)
+    other = await manager.members.invite_member(eve, "zed@mail.example", Role.MEMBER)
+    bob = await proven(manager, "bob@mail.example")
+
+    page = await manager.sign_in.get_identity_invitations(bob, None, limit=10)
+    assert [(i.id, i.org_id, i.org_name, i.role) for i in page.items] == [
+        (in_bolt.id, dan.org_id, "Bolt", Role.VIEWER),
+        (in_ajax.id, ann.org_id, "Ajax", Role.ADMIN),
+    ], "both, newest first"
+    assert [(i.invited_by_name, i.invited_by_email) for i in page.items] == [
+        ("Bolt Owner", "dan@bolt.example"),
+        ("Ajax Owner", "ann@ajax.example"),
+    ]
+    assert other.id not in {i.id for i in page.items} and not page.has_more
+    # A page at a time, by the id the last one ended on.
+    first = await manager.sign_in.get_identity_invitations(bob, None, limit=1)
+    assert [i.id for i in first.items] == [in_bolt.id] and first.has_more
+    rest = await manager.sign_in.get_identity_invitations(bob, first.items[-1].id, limit=1)
+    assert [i.id for i in rest.items] == [in_ajax.id] and not rest.has_more
+    # The person of the other address reads their own alone.
+    zed = await proven(manager, "zed@mail.example")
+    theirs = await manager.sign_in.get_identity_invitations(zed, None, limit=10)
+    assert [i.id for i in theirs.items] == [other.id]
+    # Only the open ones: a revoked one and an expired one are not listed.
+    await manager.members.revoke_invitation(ann, in_ajax.id)
+    await storage.write_invitation(
+        dan.org_id, in_bolt.model_copy(update={"expires_at": utcnow() - timedelta(minutes=1)})
+    )
+    assert (await manager.sign_in.get_identity_invitations(bob, None, limit=10)).items == ()
+
+
+async def test_an_address_no_sign_in_proved_reads_and_accepts_no_invitation(
+    manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
+) -> None:
+    """A login the local mint made names an address and proves none: its
+    identity is linked to no subject at the provider. The invitation waits
+    for the person the provider verifies."""
+    ann = await owner_of_team(manager)
+    invitation = await manager.members.invite_member(ann, "bob@mail.example", Role.ADMIN)
+    minted = await manager.sign_in.mint_local_login(request(), "bob@mail.example")
+    claimed = await manager.authenticate_login(request(), minted.token)
+    identity = await storage.read_identity(claimed.identity_id)
+    assert identity is not None and identity.subject is None
+
+    assert (await manager.sign_in.get_identity_invitations(claimed, None, limit=10)).items == ()
+    with pytest.raises(NotFound):
+        await manager.sign_in.accept_invitation(claimed, invitation.id)
+    still = await storage.read_invitation(ann.org_id, invitation.id)
+    assert still is not None and still.state is InvitationState.PENDING
+    places = await manager.sign_in.get_identity_memberships(claimed, None, limit=10)
+    assert ann.org_id not in {m.org.id for m in places.items}
+    # The same person, once the provider verified the address, reads it.
+    bob = await proven(manager, "bob@mail.example")
+    assert bob.identity_id == claimed.identity_id
+    page = await manager.sign_in.get_identity_invitations(bob, None, limit=10)
+    assert [i.id for i in page.items] == [invitation.id]
+
+
+async def test_accepting_an_invitation_signed_in_lands_the_membership_once_under_the_gate(
+    manager: TenancyManagerInterface,
+    storage: TenancyStorageMemoryImpl,
+    twin: IdentityProviderTwinImpl,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accept lands through `add_member_to`, the one create that asks the
+    org's gate: a gate that refuses leaves nothing written, and one that
+    admits is asked once, however often the person accepts."""
+    ann = await owner_of_team(manager)
+    invitation = await manager.members.invite_member(ann, "bob@mail.example", Role.ADMIN)
+    bob = await proven(manager, "bob@mail.example")
+    asked: list[UUID] = []
+    full = True
+
+    async def gate() -> tuple[Any, ...]:
+        asked.append(ann.org_id)
+        if full:
+            raise Conflict("the org is full")
+        return ()
+
+    async def gated(*args: Any, **kwargs: Any) -> Any:
+        assert kwargs["org_id"] == ann.org_id and kwargs["invitation"] is not None
+        return await add_member_to(*args, **{**kwargs, "admission": gate})
+
+    monkeypatch.setattr(sign_in_impl, "add_member_to", gated)
+
+    with pytest.raises(Conflict):
+        await manager.sign_in.accept_invitation(bob, invitation.id)
+    refused = await storage.read_invitation(ann.org_id, invitation.id)
+    assert refused is not None and refused.state is InvitationState.PENDING
+    assert twin.invitations[invitation.provider_invitation_id].state is ProvidedState.PENDING
+    places = await manager.sign_in.get_identity_memberships(bob, None, limit=10)
+    assert ann.org_id not in {m.org.id for m in places.items}, "nothing around the gate"
+
+    full = False
+    place = await manager.sign_in.accept_invitation(bob, invitation.id)
+    assert place.org.id == ann.org_id and place.role is Role.ADMIN
+    assert place.user.created_by == ann.user_id, "recorded as the inviter's"
+    accepted = await storage.read_invitation(ann.org_id, invitation.id)
+    assert accepted is not None and accepted.state is InvitationState.ACCEPTED
+    assert accepted.accepted_user_id == place.user.id
+    # The provider's link stops working, and the place is one the exchange enters.
+    assert twin.invitations[invitation.provider_invitation_id].state is ProvidedState.REVOKED
+    assert (await manager.sign_in.exchange_login(bob, ann.org_id)).token
+
+    # The accept again answers the place it made: no second membership, and
+    # the gate is not asked again.
+    again = await manager.sign_in.accept_invitation(
+        await proven(manager, "bob@mail.example"), invitation.id
+    )
+    assert again == place and len(asked) == 2
+    members = await storage.read_users_by_identity(bob.identity_id, 10)
+    assert [org_id for org_id, _ in members].count(ann.org_id) == 1
+    assert (await manager.sign_in.get_identity_invitations(bob, None, limit=10)).items == ()
+    assert (await manager.members.get_invitations(ann, None, 10)).items == ()
+
+
+async def test_a_closed_or_expired_invitation_or_one_for_another_address_is_not_accepted(
+    manager: TenancyManagerInterface, storage: TenancyStorageMemoryImpl
+) -> None:
+    ann = await owner_of_team(manager)
+    revoked = await manager.members.invite_member(ann, "bob@mail.example", Role.MEMBER)
+    await manager.members.revoke_invitation(ann, revoked.id)
+    bob = await proven(manager, "bob@mail.example")
+    with pytest.raises(InvitationClosed):
+        await manager.sign_in.accept_invitation(bob, revoked.id)
+
+    expired = await manager.members.invite_member(ann, "bob@mail.example", Role.MEMBER)
+    await storage.write_invitation(
+        ann.org_id, expired.model_copy(update={"expires_at": utcnow() - timedelta(minutes=1)})
+    )
+    with pytest.raises(InvitationClosed):
+        await manager.sign_in.accept_invitation(bob, expired.id)
+
+    theirs = await manager.members.invite_member(ann, "zed@mail.example", Role.OWNER)
+    with pytest.raises(NotFound):
+        await manager.sign_in.accept_invitation(bob, theirs.id)
+    with pytest.raises(NotFound):
+        await manager.sign_in.accept_invitation(bob, new_id())
+    untouched = await storage.read_invitation(ann.org_id, theirs.id)
+    assert untouched is not None and untouched.state is InvitationState.PENDING
+    places = await manager.sign_in.get_identity_memberships(bob, None, limit=10)
+    assert ann.org_id not in {m.org.id for m in places.items}
 
 
 # Single sign-on.

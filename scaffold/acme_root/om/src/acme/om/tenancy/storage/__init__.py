@@ -12,7 +12,7 @@ from acme.om.outbox.types.row import OutboxRow
 from acme.om.tenancy.types.api_key import ApiKey
 from acme.om.tenancy.types.auth_session import AuthSession
 from acme.om.tenancy.types.identity import Identity
-from acme.om.tenancy.types.invitation import Invitation
+from acme.om.tenancy.types.invitation import Invitation, ReceivedInvitation
 from acme.om.tenancy.types.issued import OrgMembership
 from acme.om.tenancy.types.membership import Membership
 from acme.om.tenancy.types.org import Org
@@ -563,6 +563,30 @@ class TenancyStorageInterface(ABC):
     ) -> list[Invitation]:
         """The tenant's pending invitations, newest first; `after` is the id
         the previous page ended on (`is_after_newest_first`)."""
+        ...
+
+    @abstractmethod
+    @tenantless
+    async def read_open_invitations_by_email(
+        self, email: str, now: datetime, after: UUID | None, limit: int
+    ) -> list[ReceivedInvitation]:
+        """Cross-tenant, for the person an address belongs to: the invitations
+        sent to the address, in any spelling (`rules.fold_email`), that are
+        pending and not expired at `now`, in every living org, each with its
+        org's name and its inviter as that org names them, newest first, at
+        most `limit` of them. The address is in the statement, so an
+        invitation sent to another address is never read. `after` is the id
+        the previous page ended on (`is_after_newest_first`)."""
+        ...
+
+    @abstractmethod
+    @tenantless
+    async def read_invitation_by_email(
+        self, invitation_id: UUID, email: str
+    ) -> tuple[UUID, Invitation] | None:
+        """Cross-tenant, for the person an address belongs to: the invitation
+        with its tenant, whatever its state, when it was sent to the address,
+        in any spelling. One sent to another address is not found."""
         ...
 
     @abstractmethod

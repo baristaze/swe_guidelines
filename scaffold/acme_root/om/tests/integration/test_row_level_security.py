@@ -17,7 +17,7 @@ from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
-from acme.om.base import EMPTY_UUID, new_id
+from acme.om.base import EMPTY_UUID, new_id, utcnow
 from acme.om.change_events.storage.impl.postgres import ChangeEventStoragePostgresImpl
 from acme.om.change_events.storage.tables.change_events import ChangeEvents
 from acme.om.idempotency.storage.impl.postgres import IdempotencyStoragePostgresImpl
@@ -33,12 +33,13 @@ from acme.om.storage.scopes import (
     scope_for,
 )
 from acme.om.tenancy.storage.impl.postgres import TenancyStoragePostgresImpl
+from acme.om.tenancy.storage.tables.invitations import Invitations
 from acme.om.tenancy.storage.tables.users import Users
 from acme.om.work.storage.impl.postgres import WorkStoragePostgresImpl
 from acme.om.work.types.work_item import WorkKind
 
 from contracts.change_event_storage import make_change_event
-from contracts.factories import make_identity, make_user
+from contracts.factories import make_identity, make_invitation, make_org, make_user
 from contracts.idempotency_storage import make_record
 from contracts.work_storage import make_cap, make_item
 
@@ -342,6 +343,45 @@ async def test_a_user_is_narrowed_on_the_identity_behind_it(pg_sessions: Session
         assert [row.id for row in await session.execute(read_all, {"org": org})] == [ann.id]
     async with tenancy._session_for(Users, org_id=org, identity_id=bob.identity_id) as session:
         assert [row.id for row in await session.execute(read_all, {"org": org})] == [bob.id]
+
+
+async def test_a_persons_invitations_cross_tenants_under_the_system_fence_alone(
+    pg_sessions: Sessions,
+) -> None:
+    """A person holds no place in the orgs that invited them, so no tenant's
+    fence admits the read of the invitations sent to their address. It runs
+    in the system scope, on the system login, and the address in its
+    statement is what keeps another person's invitation out. The runtime
+    login reads one tenant's invitations and never across them, whatever
+    scope it names."""
+    tenancy = TenancyStoragePostgresImpl(pg_sessions)
+    ajax, bolt, cove = make_org("Ajax"), make_org("Bolt"), make_org("Cove")
+    for org in (ajax, bolt, cove):
+        await tenancy.write_org(org.id, org)
+    email = f"{new_id().hex[-12:]}@mail.example"
+    in_ajax, in_bolt = make_invitation(email), make_invitation(email)
+    other = make_invitation(f"zed-{email}")
+    await tenancy.write_invitation(ajax.id, in_ajax)
+    await tenancy.write_invitation(bolt.id, in_bolt)
+    await tenancy.write_invitation(cove.id, other)
+
+    found = await tenancy.read_open_invitations_by_email(email, utcnow(), None, 10)
+    assert {i.id for i in found} == {in_ajax.id, in_bolt.id}
+    assert await tenancy.read_invitation_by_email(in_bolt.id, email) == (bolt.id, in_bolt)
+    assert await tenancy.read_invitation_by_email(other.id, email) is None
+    who = text("SELECT current_user")
+    async with tenancy._session_for(Invitations, org_id=EMPTY_UUID) as session:
+        assert (await session.execute(who)).scalar_one() == SYSTEM_LOGIN
+
+    by_address = text("SELECT id FROM core.invitations WHERE email = :email")
+    async with pg_sessions[DatabaseRole.CORE]() as session:
+        await set_scope(session, EMPTY_UUID, None, None)
+        assert list((await session.execute(by_address, {"email": email})).scalars()) == []
+    async with pg_sessions[DatabaseRole.CORE]() as session:
+        await set_scope(session, ajax.id, None, None)
+        assert list((await session.execute(by_address, {"email": email})).scalars()) == [in_ajax.id]
+    async with pg_sessions[DatabaseRole.CORE]() as session:
+        assert list((await session.execute(by_address, {"email": email})).scalars()) == []
 
 
 async def _work_orgs(session: AsyncSession, org_id: UUID | None) -> set[UUID]:

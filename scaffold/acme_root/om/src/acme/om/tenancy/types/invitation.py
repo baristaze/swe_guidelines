@@ -3,7 +3,7 @@ from enum import StrEnum
 from typing import ClassVar
 from uuid import UUID
 
-from acme.om.base import Identifiable, Trackable
+from acme.om.base import Identifiable, OmBase, Trackable
 from acme.om.context import Role
 
 
@@ -39,3 +39,20 @@ class Invitation(Identifiable, Trackable):
     def open_at(self, now: datetime) -> bool:
         """Pending and not yet expired: the one state a link still works in."""
         return self.state is InvitationState.PENDING and self.expires_at > now
+
+
+class ReceivedInvitation(OmBase):
+    """An open invitation as the person it was sent to reads it, before they
+    hold a place in its org: the org by its name, the role they would get, and
+    who asked, by the name and the address the inviter has in that org. It is
+    read by the address the person's sign-in proved, in any org, and it names
+    nothing else of the org."""
+
+    id: UUID
+    org_id: UUID
+    org_name: str
+    role: Role
+    invited_by_name: str | None
+    invited_by_email: str | None
+    expires_at: datetime
+    created_at: datetime

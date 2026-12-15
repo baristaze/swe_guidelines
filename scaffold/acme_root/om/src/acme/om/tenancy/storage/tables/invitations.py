@@ -28,6 +28,10 @@ class Invitations(IdentifiableMixin, TrackableMixin, Base):
             unique=True,
             postgresql_where=text("state = 'pending'"),
         ),
+        # The invitations of one address, across tenants: what the person
+        # the address belongs to reads before they hold a place. An address
+        # has few, closed ones included, so the index names no state.
+        Index("ix_invitations_email", "email"),
         # A tenant's invitations, for the purge of a tenant past its retention.
         Index("ix_invitations_org_id_expires_at", "org_id", "expires_at"),
         # The sweep's purge reads, across tenants, the expired ones and the
