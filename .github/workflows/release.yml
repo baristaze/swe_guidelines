@@ -11,7 +11,9 @@
 # refuses while that environment has no required-reviewers rule, so nothing
 # is published unreviewed. Only then does `publish` fast-forward `release`,
 # tag the commit, and publish the GitHub release, its notes the changelog's
-# section.
+# section. The fast-forward is pushed with a deploy key, the
+# `RELEASE_DEPLOY_KEY` secret, since a ruleset can let a deploy key through
+# and cannot name a job's token.
 #
 # The tag is made with the run's token, which starts no workflow, so the
 # checks release-tag.yml makes on a pushed tag run here, before the approval.
@@ -151,11 +153,28 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
           fetch-depth: 0
       # git refuses a push that is not a fast-forward, and so does the
-      # ruleset that keeps release from being rewritten.
+      # ruleset that keeps release from being rewritten. The push is the
+      # deploy key's, the one actor that ruleset lets update release. The
+      # key reaches this step alone, in a file the step removes however it
+      # ends. Without the secret, as in a fork, the job pushes with its own
+      # token, which works only while no ruleset restricts release.
       - name: fast-forward release
         env:
           SHA: ${{ needs.version.outputs.sha }}
-        run: git push origin "$SHA:refs/heads/release"
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -n "$RELEASE_DEPLOY_KEY" ]; then
+            key="$(mktemp)"
+            trap 'rm -f "$key"' EXIT
+            printf '%s\n' "$RELEASE_DEPLOY_KEY" > "$key"
+            GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+              git push "ssh://git@github.com/$REPOSITORY.git" "$SHA:refs/heads/release"
+            echo "release moved with the deploy key." >> "$GITHUB_STEP_SUMMARY"
+          else
+            git push origin "$SHA:refs/heads/release"
+            echo "release moved with the job's token: RELEASE_DEPLOY_KEY is not set." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: tag and publish the release
         env:
           SHA: ${{ needs.version.outputs.sha }}
