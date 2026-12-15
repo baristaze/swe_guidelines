@@ -722,3 +722,74 @@ def test_the_branch_rulesets_keep_main_release_and_scaffold(tmp_path: Path) -> N
         assert ruleset["enforcement"] == "active" and ruleset["bypass_actors"] == []
         assert [rule["type"] for rule in ruleset["rules"]] == ["deletion", "non_fast_forward"]
     assert rulesets[2]["name"] == "scaffold: never deleted, never rewritten"
+
+
+SIGNED_IN = "env.DOCKERHUB_SIGN_IN == 'true'"
+SIGN_IN_FLAG = "${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}"
+PULL = re.compile(
+    r"docker compose -f deployment/local/docker-compose\.yml( --profile \S+)* pull --quiet"
+)
+BUILD = ("docker/setup-buildx-action@", "docker/build-push-action@")
+STARTS_A_CONTAINER = ("make infra-up", "make devx-up", "scripts/release_before.sh", *BUILD)
+
+
+def _docker_jobs() -> list[tuple[str, dict]]:
+    """Each job of each workflow that starts the stack or builds an image."""
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in _workflow(path.name)["jobs"].items():
+            steps = [str(s.get("run", "")) + str(s.get("uses", "")) for s in job["steps"]]
+            if any(mark in step for step in steps for mark in STARTS_A_CONTAINER):
+                found.append((f"{path.name}:{name}", job))
+    return found
+
+
+def test_a_job_that_pulls_an_image_is_signed_in_to_docker_hub_for_the_pull_alone() -> None:
+    """Docker Hub refuses an anonymous pull past a limit the runner's address
+    shares, so each job that starts the stack or builds an image signs in
+    first. The sign-in leaves the token in the runner's Docker config, where
+    any process of the job reads it. So the job pulls every image it starts
+    and signs out before a step runs the repository's code: between the two
+    there is the pull, or Docker's own build actions, and nothing else. The
+    username is a variable, since a job output that holds a secret's value is
+    dropped, and the token is named by the flag and the sign-in alone."""
+    jobs = _docker_jobs()
+    assert [name for name, _ in jobs] == [
+        "ci.yml:integration",
+        "ci.yml:release-before",
+        "ci.yml:telemetry",
+        "ci.yml:images",
+        "deploy-staging.yml:images",
+    ]
+    for name, job in jobs:
+        steps = job["steps"]
+        sign_in = [i for i, s in enumerate(steps) if "docker/login-action@" in s.get("uses", "")]
+        sign_out = [i for i, s in enumerate(steps) if s.get("run") == "docker logout"]
+        assert len(sign_in) == 1 and len(sign_out) == 1, name
+        assert job["env"]["DOCKERHUB_SIGN_IN"] == SIGN_IN_FLAG, name
+        assert steps[sign_in[0]]["if"] == SIGNED_IN, name
+        assert steps[sign_in[0]]["with"] == {
+            "username": "${{ vars.DOCKERHUB_USERNAME }}",
+            "password": "${{ secrets.DOCKERHUB_TOKEN }}",
+        }, name
+        assert steps[sign_out[0]]["if"] == f"always() && {SIGNED_IN}", name
+        between = steps[sign_in[0] + 1 : sign_out[0]]
+        after = "\n".join(str(s.get("run", "")) for s in steps[sign_out[0] :])
+        if name.endswith(":images"):
+            assert between and all(s.get("uses", "").startswith(BUILD) for s in between), name
+            assert not any(s.get("uses", "").startswith(BUILD) for s in steps[sign_out[0] :]), name
+        else:
+            # The pull comes before every other step but the checkout, so no
+            # package the job installs is there to read the token.
+            assert sign_in[0] == 1 and "actions/checkout@" in steps[0]["uses"], name
+            assert len(between) == 1 and between[0]["if"] == SIGNED_IN, name
+            assert PULL.fullmatch(between[0]["run"]), name
+            # The devx profiles are pulled where the job starts them.
+            devx = "--profile devx --profile devx-seed" in between[0]["run"]
+            assert devx == ("make devx-up" in after), name
+    text = "".join(path.read_text() for path in sorted(WORKFLOWS.glob("*.yml")))
+    assert "secrets.DOCKERHUB_USERNAME" not in text
+    assert text.count("secrets.DOCKERHUB_TOKEN") == 2 * len(jobs)
+    assert text.count("DOCKERHUB_TOKEN") == text.count("secrets.DOCKERHUB_TOKEN") + text.count(
+        "the secret DOCKERHUB_TOKEN"
+    ) + text.count("its secret DOCKERHUB_TOKEN")

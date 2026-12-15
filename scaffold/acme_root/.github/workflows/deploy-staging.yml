@@ -156,9 +156,11 @@ jobs:
     # build role of `staging-build`, never the role that applies.
     environment: staging-build
     env:
-      # Whether both Docker Hub secrets are set: a step's `if:` cannot read a
-      # secret, so the job hands it this flag and neither value.
-      DOCKERHUB_SIGN_IN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     outputs:
       api_image: ${{ steps.images.outputs.api_image }}
       maintenance_image: ${{ steps.images.outputs.maintenance_image }}
@@ -172,19 +174,6 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
         id: ecr
-      # The builder and the base images come from Docker Hub, which limits
-      # anonymous pulls by the runner's address. With DOCKERHUB_USERNAME
-      # and DOCKERHUB_TOKEN set, as repository secrets, the job pulls as
-      # that account; without them the step is skipped and the pulls are
-      # anonymous. The token is this step's alone, and the action signs
-      # out when the job ends.
-      - name: sign in to Docker Hub, when its secrets are set
-        if: env.DOCKERHUB_SIGN_IN == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Every layer is pushed zstd-compressed, the base image's too
       # (force-compression). Fargate keeps no image cache between tasks, so
       # each task pulls and unpacks the whole image, and it unpacks on the
@@ -212,6 +201,21 @@ jobs:
               echo "\`acme-$name\` is already tagged \`$SHA\`; it is not built again." >> "$GITHUB_STEP_SUMMARY"
             fi
           done
+      # The builder and the base images come from Docker Hub, which limits
+      # anonymous pulls by the runner's address. With the repository's
+      # variable DOCKERHUB_USERNAME and its secret DOCKERHUB_TOKEN set, the
+      # two builds pull as that account; without them the sign-in and the
+      # sign-out are skipped and the pulls are anonymous. The token sits in
+      # the runner's Docker config from the sign-in to the sign-out, and
+      # the steps between are Docker's own actions: the Dockerfile's steps
+      # run inside BuildKit, which hands them no registry credential.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: build and push the api image
         id: api
         if: steps.existing.outputs.api == ''
@@ -234,6 +238,9 @@ jobs:
           tags: ${{ steps.ecr.outputs.registry }}/acme-maintenance:${{ needs.cloud.outputs.sha }}
           cache-from: type=gha,scope=maintenance
           cache-to: type=gha,scope=maintenance,mode=max
+      - name: sign out of Docker Hub, once the builds end
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
       - name: name the images by digest
         id: images
         env:

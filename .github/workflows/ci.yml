@@ -149,13 +149,38 @@ jobs:
       COPY: ${{ github.workspace }}/../${{ matrix.name }}
       # uv sync and uv run fail instead of rewriting a stale uv.lock.
       UV_LOCKED: "1"
-      # Whether both Docker Hub secrets are set: a step's `if:` cannot read a
-      # secret, so the job hands it this flag and neither value.
-      DOCKERHUB_SIGN_IN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Docker Hub limits anonymous pulls by the runner's address, which
+      # other repositories share, and a refused pull fails the job. With the
+      # variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN set, the
+      # job pulls every image its later steps start as that account, here,
+      # before any step runs the repository's code or a package it installs.
+      # Without them (a fork's pull request, a repository that sets none)
+      # the three steps are skipped and the later steps pull anonymously.
+      # The sign-in leaves the token in the runner's Docker config, from
+      # this step until the sign-out two steps below. The pull is the one
+      # step that runs beside it.
+      # The scaffold's compose file names the images the copy's does.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: pull the stack's images, signed in
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker compose -f scaffold/acme_root/deployment/local/docker-compose.yml pull --quiet
+      - name: sign out of Docker Hub, before any step runs the repository's code
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
       - name: read the tool pins
         id: pins
         run: echo "uv=$(sed -n 's|^uv==||p' .github/pins/requirements.txt)" >> "$GITHUB_OUTPUT"
@@ -171,18 +196,6 @@ jobs:
       - name: install the copy's packages
         working-directory: ${{ env.COPY }}
         run: uv sync --all-packages
-      # Docker Hub limits anonymous pulls by the runner's address, which
-      # other repositories share, and a refused pull fails the job. With
-      # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN set, the job pulls as that
-      # account. Without them (a fork's pull request, a repository that sets
-      # none) the step is skipped and the pulls are anonymous. The token is
-      # this step's alone, and the action signs out when the job ends.
-      - name: sign in to Docker Hub, when its secrets are set
-        if: env.DOCKERHUB_SIGN_IN == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: the integration suite over the copy's compose stack
         working-directory: ${{ env.COPY }}
         run: |
@@ -213,13 +226,30 @@ jobs:
       COPY: ${{ github.workspace }}/../free_journalism
       # uv sync and uv run fail instead of rewriting a stale uv.lock.
       UV_LOCKED: "1"
-      # Whether both Docker Hub secrets are set: a step's `if:` cannot read a
-      # secret, so the job hands it this flag and neither value.
-      DOCKERHUB_SIGN_IN: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As in the integration job: sign in, pull, and sign out before any
+      # step runs the repository's code, all three skipped without the
+      # username and the token.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: pull the stack's images, signed in
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker compose -f scaffold/acme_root/deployment/local/docker-compose.yml pull --quiet
+      - name: sign out of Docker Hub, before any step runs the repository's code
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
       - name: read the tool pins
         id: pins
         run: echo "uv=$(sed -n 's|^uv==||p' .github/pins/requirements.txt)" >> "$GITHUB_OUTPUT"
@@ -230,13 +260,6 @@ jobs:
           cache-dependency-glob: scaffold/acme_root/uv.lock
       - name: copy the scaffold under a name of its own
         run: time python3 scaffold/new.py "$COPY"
-      # As in the integration job: skipped without the secrets.
-      - name: sign in to Docker Hub, when its secrets are set
-        if: env.DOCKERHUB_SIGN_IN == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
       # The script brings the copy's stack up itself, as the copy's own
       # release-before job runs it.
       - name: the copy's release before passes on a branch that adds a migration
