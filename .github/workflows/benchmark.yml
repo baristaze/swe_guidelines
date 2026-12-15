@@ -45,8 +45,11 @@ jobs:
     # dispatch runs with them. benchmark/README.md says how to create it.
     environment: benchmark
     # The provider keys are the run step's alone. Everything is installed
-    # before it, in steps that hold no key: the harness's dependencies from
-    # benchmark/run.py.lock, and the container image with Claude Code in it.
+    # before it, in steps that hold no provider key: the harness's
+    # dependencies from benchmark/run.py.lock, and the container image with
+    # Claude Code in it. The image's base comes from Docker Hub, so the build
+    # signs in first when the registry's username and token are set, and
+    # signs out before the run step.
     # The run step is offline to uv, so it runs what was installed and
     # fetches nothing.
     #
@@ -56,6 +59,12 @@ jobs:
     # container it sees its three mounts and the one key it is handed, its
     # own, never a judge's. So only the scenarios that list the container
     # runtime run here, and the rest are named as skipped.
+    env:
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       # Actions are pinned by commit; the comment names the tag the commit carries.
       # No token left in .git/config for the subject to find.
@@ -68,11 +77,30 @@ jobs:
           python-version: "3.14"
       - name: install the harness, locked, before any key is in reach
         run: uv sync --locked --script benchmark/run.py
+      # Docker Hub limits anonymous pulls by the runner's address, which
+      # other repositories share, and a refused pull fails the job. With the
+      # variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN set, the
+      # build pulls as that account. Without them the sign-in and the
+      # sign-out are skipped and the pull is anonymous. The token sits in the
+      # runner's Docker config from this step until the sign-out, and the
+      # build is the one step between: its Dockerfile's steps run inside
+      # BuildKit, which hands them no registry credential.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: build the subject's image, before any key is in reach
         # The image carries Claude Code at a pinned version. The subject of
         # a skill scenario is `claude -p` inside it, signed in with the one
         # key the container is handed.
         run: docker build -t swe-guidelines-benchmark:latest -f benchmark/runtime/Dockerfile benchmark/runtime
+      # The sign-in leaves the token in the runner's Docker config. It goes
+      # before the subject runs, even when the build failed.
+      - name: sign out of Docker Hub, before any key is in reach
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
       - name: run every scenario
         # Each scenario brings its own target, if it needs one; a target
         # passed to all of them would drop the planted findings of one.

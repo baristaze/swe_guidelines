@@ -63,8 +63,36 @@ jobs:
     name: integration over the compose stack
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Docker Hub limits anonymous pulls by the runner's address, which
+      # other repositories share, and a refused pull fails the job. With the
+      # variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN set, the
+      # job pulls every image its later steps start as that account, here,
+      # before any step runs the repository's code or a package it installs.
+      # Without them (a fork's pull request, a repository that sets none)
+      # the three steps are skipped and the later steps pull anonymously.
+      # The sign-in leaves the token in the runner's Docker config, from
+      # this step until the sign-out two steps below. The pull is the one
+      # step that runs beside it.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: pull the stack's images, signed in
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker compose -f deployment/local/docker-compose.yml pull --quiet
+      - name: sign out of Docker Hub, before any step runs the repository's code
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv sync --all-packages
       - run: cp .env.example .env
@@ -88,11 +116,34 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge base and origin/release, with the history between them.
           fetch-depth: 0
+      # As in the integration job: sign in, pull, and sign out before any
+      # step runs the repository's code, all three skipped without the
+      # username and the token.
+      # The script starts the stack only on a branch that adds a migration;
+      # the pull does not wait to learn which.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: pull the stack's images, signed in
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker compose -f deployment/local/docker-compose.yml pull --quiet
+      - name: sign out of Docker Hub, before any step runs the repository's code
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: scripts/release_before.sh "$BASE"
         env:
@@ -109,8 +160,29 @@ jobs:
     # round trip, and the traffic run all read it over `.env`.
     env:
       SEED_EMAIL: ci@example.com
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # As in the integration job: sign in, pull, and sign out before any
+      # step runs the repository's code, all three skipped without the
+      # username and the token.
+      # The pull names the devx profiles, the seed's too, which this job starts.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: pull the stack's images, signed in
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker compose -f deployment/local/docker-compose.yml --profile devx --profile devx-seed pull --quiet
+      - name: sign out of Docker Hub, before any step runs the repository's code
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv sync --all-packages
       - run: cp .env.example .env
@@ -155,11 +227,29 @@ jobs:
     name: images build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Whether the Docker Hub username and token are both set: a step's `if:`
+      # cannot read a secret, so the job hands it this flag and neither value.
+      # The username is a variable: a secret's value is masked wherever it
+      # shows, and a job output that holds it is dropped.
+      DOCKERHUB_SIGN_IN: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     strategy:
       matrix:
         image: [api, maintenance, portal]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Signed in for the build alone, and skipped without the username and
+      # the token. The sign-in comes before buildx, whose builder is an image
+      # from Docker Hub too. The token sits in the runner's Docker config
+      # until the sign-out, and the steps between are Docker's own actions:
+      # the Dockerfile's steps run inside BuildKit, which hands them no
+      # registry credential.
+      - name: sign in to Docker Hub, when its username and token are set
+        if: env.DOCKERHUB_SIGN_IN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: build ${{ matrix.image }} without pushing
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -169,6 +259,9 @@ jobs:
           push: false
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,scope=${{ matrix.image }},mode=max
+      - name: sign out of Docker Hub, once the build ends
+        if: always() && env.DOCKERHUB_SIGN_IN == 'true'
+        run: docker logout
 
   terraform:
     name: terraform format and validate
