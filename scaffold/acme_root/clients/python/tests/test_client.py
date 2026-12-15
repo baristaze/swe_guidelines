@@ -251,6 +251,36 @@ async def test_the_operators_poll_asks_for_one_permission_with_no_bearer() -> No
     assert (token.token, token.permission) == ("opt_1", "read")
 
 
+async def test_a_persons_own_invitations_are_listed_and_accepted_by_id() -> None:
+    received = {
+        "id": "0199a4c0-0000-7000-8000-0000000000dc",
+        "org_id": ORG["id"],
+        "org_name": ORG["name"],
+        "role": "admin",
+        "invited_by_name": "Ann",
+        "invited_by_email": "ann@example.test",
+        "expires_at": "2026-09-25T12:00:00Z",
+        "created_at": "2026-09-18T12:00:00Z",
+    }
+    place = {"org": ORG, "user": USER, "role": "admin"}
+    recorder = Recorder(
+        {
+            "/v1/auth/invitations": httpx.Response(
+                200, json={"items": [received], "next_cursor": None}
+            ),
+            f"/v1/auth/invitations/{received['id']}/accept": httpx.Response(200, json=place),
+        }
+    )
+    async with client_over(recorder) as client:
+        page = await client.my_invitations(limit=10)
+        accepted = await client.accept_my_invitation(page.items[0].id)
+    assert (page.items[0].org_name, page.items[0].role) == (ORG["name"], Role.admin)
+    assert str(accepted.org.id) == ORG["id"] and accepted.role is Role.admin
+    listed, accept = recorder.requests
+    assert (listed.method, listed.url.params["limit"]) == ("GET", "10")
+    assert accept.method == "POST" and "idempotency-key" not in accept.headers
+
+
 INVITATION = {
     "id": "0199a4c0-0000-7000-8000-0000000000dd",
     "email": "bob@example.test",

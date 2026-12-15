@@ -702,7 +702,7 @@ async def test_accepting_an_invitation_signed_in_lands_the_membership_once_under
 
     async def gated(*args: Any, **kwargs: Any) -> Any:
         assert kwargs["org_id"] == ann.org_id and kwargs["invitation"] is not None
-        return await add_member_to(*args, **{**kwargs, "admission": gate})
+        return await add_member_to(*args, admission=gate, **kwargs)
 
     monkeypatch.setattr(sign_in_impl, "add_member_to", gated)
 

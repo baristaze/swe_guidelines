@@ -39,6 +39,11 @@ plane. This is one of the kinds of thing
   30 days.
 - **Sign out.** The credential presented ends. A hosted-page auth session
   also ends the provider's session in that browser.
+- **Find my invitations.** A signed-in person lists the open
+  invitations sent to the address their sign-in proved, in any org, each
+  with its org's name, its role, and who invited them, and accepts one
+  with no link. The membership lands as a sign-in through the link lands
+  it. A login the local mint made proves no address, and lists none.
 - **Manage an org**: create a team org, invite, change a role, remove a
   member, set up single sign-on, list and revoke auth sessions and API keys.
 - **Delete.** An owner deletes a team org, and a person deletes their

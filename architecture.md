@@ -1676,6 +1676,19 @@ finds an operator by the first two alone, and creates nothing
 ([The Gateway](#the-gateway)). Recovery is the provider's email code,
 so an operator resets nothing.
 
+A person finds their invitations without the email. At the identity
+stage, before any tenant, the tenancy manager answers two calls of the
+person's own. `get_identity_invitations` lists the open invitations sent
+to the address their sign-in proved, in any org, each with its org's
+name, its role, and who invited them. `accept_invitation` accepts one,
+and the membership lands as a sign-in through the link lands it: through
+`add_member_to`, past the org's gate. The address is read off the
+identity, never taken from the caller, so an invitation sent to another
+address is neither listed nor found. An identity no sign-in has linked
+to the provider holds an address nobody proved: it reads none and
+accepts none. Accepting an invitation again answers the same place and
+adds nothing.
+
 Every stack signs in through the provider, a local one through the
 provider's development environment, and no route of the system signs a
 person in by an address alone. The provider's twin is its one

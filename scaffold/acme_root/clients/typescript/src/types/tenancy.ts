@@ -39,5 +39,7 @@ export type FlagsView = Schemas["FlagsView"];
 export type InvitationView = Schemas["InvitationView"];
 export type InvitationPageView = Schemas["InvitationPageView"];
 export type InviteMemberRequest = Schemas["InviteMemberRequest"];
+export type ReceivedInvitationView = Schemas["ReceivedInvitationView"];
+export type ReceivedInvitationPageView = Schemas["ReceivedInvitationPageView"];
 export type SsoLinkRequest = Schemas["SsoLinkRequest"];
 export type SsoLinkView = Schemas["SsoLinkView"];
