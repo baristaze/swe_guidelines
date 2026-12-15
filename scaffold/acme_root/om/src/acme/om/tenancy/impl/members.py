@@ -258,7 +258,9 @@ class TenancyMembersManagerImpl(TenancyMembersManagerInterface):
             update={"state": state, "updated_at": utcnow(), "updated_by": ctx.user_id}
         )
         row = outbox_row(ctx, "tenancy.invitation.updated", closed.id, {})
-        await self._storage.write_invitation(ctx.org_id, closed, (row,))
+        # Only while it is still pending: one accepted since it was read is
+        # InvitationClosed, never a revoke answered over a member who landed.
+        await self._storage.write_invitation(ctx.org_id, closed, (row,), while_pending=True)
         await self._relay.relay(ctx.org_id, row)
         return closed
 

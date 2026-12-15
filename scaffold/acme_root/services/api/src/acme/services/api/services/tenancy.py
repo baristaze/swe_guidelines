@@ -38,6 +38,7 @@ from acme.services.api.types.tenancy import (
     OperatorDeviceTokenRequest,
     OrgDeletedView,
     OrgView,
+    ReceivedInvitationPageView,
     RenameOrgRequest,
     RetentionView,
     SignedOutView,
@@ -105,6 +106,23 @@ class TenancyServiceInterface(ABC):
     ) -> MembershipChoicePageView:
         """System-internal: the identity's places, before or across tenants;
         `cursor` as on `get_users`."""
+        ...
+
+    @abstractmethod
+    async def get_identity_invitations(
+        self, ictx: IdentityContext, cursor: str | None, limit: int
+    ) -> ReceivedInvitationPageView:
+        """System-internal: the open invitations sent to the identity's
+        verified address, before or across tenants; `cursor` as on
+        `get_users`."""
+        ...
+
+    @abstractmethod
+    async def accept_invitation(
+        self, ictx: IdentityContext, invitation_id: UUID
+    ) -> MembershipChoiceView:
+        """System-internal: the identity carries no tenant; the invitation
+        names one. Answers the place the accept made."""
         ...
 
     @abstractmethod

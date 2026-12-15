@@ -367,6 +367,24 @@ class OrgView(BaseModel):
     slug: Annotated[str, Field(title='Slug')]
 
 
+class ReceivedInvitationView(BaseModel):
+    """
+    An open invitation sent to the address my sign-in proved, in an org I
+    may hold no place in yet: the org by its name, the role I would get, and
+    who invited me, by the name and the address they have in that org.
+    `expires_at` is when it can no longer be accepted.
+    """
+
+    created_at: Annotated[AwareDatetime, Field(title='Created At')]
+    expires_at: Annotated[AwareDatetime, Field(title='Expires At')]
+    id: Annotated[UUID, Field(title='Id')]
+    invited_by_email: Annotated[str | None, Field(title='Invited By Email')]
+    invited_by_name: Annotated[str | None, Field(title='Invited By Name')]
+    org_id: Annotated[UUID, Field(title='Org Id')]
+    org_name: Annotated[str, Field(title='Org Name')]
+    role: common.Role
+
+
 class RenameOrgRequest(BaseModel):
     """
     The org's new name, held to what a new org's name is: not blank, and
@@ -635,6 +653,16 @@ class OrgPageView(BaseModel):
     """
 
     items: Annotated[list[OrgView], Field(title='Items')]
+    next_cursor: Annotated[str | None, Field(title='Next Cursor')]
+
+
+class ReceivedInvitationPageView(BaseModel):
+    """
+    One page of the open invitations sent to my verified address, in any
+    org, newest first; `next_cursor` as on `UserPageView`.
+    """
+
+    items: Annotated[list[ReceivedInvitationView], Field(title='Items')]
     next_cursor: Annotated[str | None, Field(title='Next Cursor')]
 
 

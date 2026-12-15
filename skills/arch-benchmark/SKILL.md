@@ -128,11 +128,14 @@ The arguments are one of:
    - `vm` runs the subject on another machine, which the runtime
      config reaches. Pass
      `--runtime-config benchmark/runtime/lima/runtime-config.yaml`,
-     which drives the Lima machine `swe-benchmark`, unless the prompt
-     names another config. This skill does not start the machine. A
+     which gives each repeat of the run a clone of the stopped Lima
+     machine `swe-benchmark-template`, unless the prompt names another config.
+     The harness makes each clone and deletes it; this skill makes no
+     machine and starts none. With no template to clone, the harness
+     exits 4 before the subject runs or any provider is called. A
      machine that does not answer fails every repeat with a note, no
      judge scores a repeat whose subject did not run, and the harness
-     exits 6. Report that.
+     exits 6. Report either.
    - `host` runs the subject on this machine, so a skill subject needs
      Claude Code installed here, and a command subject its command.
 
@@ -253,9 +256,11 @@ checkpoints, the zip and its manifest, and the gates; and which judges
 answered and which did not, each with its reason. Its scores mean
 nothing, so report none. It is never checked in.
 
-After exit 4, the image build that failed: the reason
-`streams/build.jsonl` in the run folder gives, and the sentence that no
-subject ran and no provider was called. There is no score to report.
+After exit 4, the image build that failed, with the reason
+`streams/build.jsonl` in the run folder gives, or the machine that
+could not be cloned or started, with the line the command printed; and
+the sentence that no subject ran and no provider was called. There is
+no score to report.
 
 After exit 6, a subject that failed in some repeats: the measurement
 below, with the repeats that failed and the reason the stream

@@ -7,7 +7,16 @@ from uuid import UUID
 
 import httpx
 import pytest
-from api_support import add_member, build_container, minted_owner, seed_request, sign_in_as
+from api_support import (
+    OWNER,
+    add_member,
+    bearer,
+    build_container,
+    login_token,
+    minted_owner,
+    seed_request,
+    sign_in_as,
+)
 from httpx import ASGITransport
 
 from acme.integrations.identity.twin import TWIN_PORTAL, IdentityProviderTwinImpl
@@ -91,6 +100,69 @@ async def test_the_invited_person_lands_in_the_org_with_the_role(
     places = {m["org"]["id"]: m["role"] for m in signed_in.json()["memberships"]}
     assert places[org_id] == "admin" and len(places) == 2
     assert (await client.get("/v1/invitations", headers=owner)).json()["items"] == []
+
+
+async def test_a_signed_in_person_reads_their_invitations_across_orgs_and_accepts_one(
+    client: httpx.AsyncClient,
+    container: AppContainer,
+    owner: dict[str, str],
+    twin: IdentityProviderTwinImpl,
+) -> None:
+    """With no link: the login alone, before any org is chosen. The
+    invitation of another address is neither listed nor accepted."""
+    _, beta = await container.managers.tenancy.bootstrap(
+        seed_request(), "Beta", "beta", "bea@example.test", "Bea"
+    )
+    bea = await sign_in_as(client, container, "bea@example.test", beta.id)
+    first = (await invite(client, owner, "bob@example.test", "inv-1", role="admin")).json()
+    second = (await invite(client, bea, "bob@example.test", "inv-2")).json()
+    other = (await invite(client, bea, "zed@example.test", "inv-3")).json()
+    bob = bearer(await login_token(client, container, "bob@example.test"))
+
+    listed = await client.get("/v1/auth/invitations", headers=bob)
+    assert listed.status_code == 200, listed.text
+    assert [(i["id"], i["org_name"], i["role"]) for i in listed.json()["items"]] == [
+        (second["id"], "Beta", "member"),
+        (first["id"], "Ajax", "admin"),
+    ]
+    assert {i["invited_by_email"] for i in listed.json()["items"]} == {
+        OWNER["email"],
+        "bea@example.test",
+    }
+    page = await client.get("/v1/auth/invitations", headers=bob, params={"limit": 1})
+    assert [i["id"] for i in page.json()["items"]] == [second["id"]]
+    rest = await client.get(
+        "/v1/auth/invitations",
+        headers=bob,
+        params={"limit": 1, "cursor": page.json()["next_cursor"]},
+    )
+    assert [i["id"] for i in rest.json()["items"]] == [first["id"]]
+    assert rest.json()["next_cursor"] is None
+
+    theirs = await client.post(f"/v1/auth/invitations/{other['id']}/accept", headers=bob)
+    assert theirs.status_code == 404, theirs.text
+    accepted = await client.post(f"/v1/auth/invitations/{first['id']}/accept", headers=bob)
+    assert accepted.status_code == 200, accepted.text
+    place = accepted.json()
+    assert place["org"]["name"] == "Ajax" and place["role"] == "admin"
+    again = await client.post(f"/v1/auth/invitations/{first['id']}/accept", headers=bob)
+    assert again.status_code == 200 and again.json() == place
+    # The place is one the exchange enters, and the invitation is closed for
+    # both readers.
+    session = await client.post(
+        "/v1/auth/sessions", json={"org_id": place["org"]["id"]}, headers=bob
+    )
+    assert session.status_code == 200, session.text
+    assert (await client.get("/v1/invitations", headers=owner)).json()["items"] == []
+    assert len(twin.sent) == 3
+
+    await client.delete(f"/v1/invitations/{second['id']}", headers=bea)
+    bob = bearer(await login_token(client, container, "bob@example.test"))
+    assert (await client.get("/v1/auth/invitations", headers=bob)).json()["items"] == []
+    closed = await client.post(f"/v1/auth/invitations/{second['id']}/accept", headers=bob)
+    assert closed.status_code == 409 and closed.json()["error"]["code"] == "invitation_closed"
+    # A tenant credential that is no person's sign-in reads none of it.
+    assert (await client.get("/v1/auth/invitations")).status_code == 401
 
 
 async def test_only_a_member_manager_invites(

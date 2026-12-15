@@ -12,7 +12,11 @@
   `/v1/auth/operator/device/token`, ADR 0109). List my places; exchange
   the login, once, or switch an auth session, for an auth session in one
   org; sign out (`/v1/auth/memberships`, `/v1/auth/sessions`,
-  `/v1/auth/logout`). The sign-out ends the credential presented,
+  `/v1/auth/logout`). List the open invitations sent to the address my
+  sign-in proved, in any org, each with its org's name, its role, and who
+  invited me, and accept one, signed in, with no link: the answer is the
+  place, which the exchange enters (`/v1/auth/invitations`,
+  `/v1/auth/invitations/{invitation_id}/accept`). The sign-out ends the credential presented,
   whichever a person holds: an auth session, a login, or an operator
   token; an API key has none and is `401`. It takes an optional
   `return_to`, one of this environment's `ACME_SIGN_OUT_RETURN_URIS`, and
@@ -136,6 +140,7 @@ from acme.services.api.types.tenancy import (
     OrgDeletedView,
     OrgPageView,
     OrgView,
+    ReceivedInvitationPageView,
     RenameOrgRequest,
     RetentionView,
     SignedOutView,
@@ -234,6 +239,30 @@ async def list_my_memberships(
     limit: int = LIMIT_DEFAULT,
 ) -> MembershipChoicePageView:
     return await tenancy.get_identity_memberships(identity, cursor, limit)
+
+
+@router.get("/auth/invitations", response_model=ReceivedInvitationPageView)
+async def list_my_invitations(
+    identity: Identity,
+    tenancy: TenancyService,
+    cursor: str | None = None,
+    limit: int = LIMIT_DEFAULT,
+) -> ReceivedInvitationPageView:
+    """The open invitations sent to the address my sign-in proved, in any
+    org; none for a credential whose sign-in proved no address."""
+    return await tenancy.get_identity_invitations(identity, cursor, limit)
+
+
+# The invitation is the accept's key: it is accepted once, and the accept
+# again answers the place it made, so the route carries no Idempotency-Key.
+@router.post("/auth/invitations/{invitation_id}/accept", response_model=MembershipChoiceView)
+async def accept_my_invitation(
+    identity: Identity, tenancy: TenancyService, invitation_id: UUID
+) -> MembershipChoiceView:
+    """The place the invitation gives me, which `POST /v1/auth/sessions`
+    enters; `404 not_found` for one sent to another address, and `409
+    invitation_closed` for one revoked or expired."""
+    return await tenancy.accept_invitation(identity, invitation_id)
 
 
 # The credential presented ends, whichever a person holds: a session, a

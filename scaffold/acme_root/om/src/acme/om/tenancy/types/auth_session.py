@@ -18,6 +18,7 @@ class AuthSession(Identifiable, Trackable):
         "last_seen_at",
         "operator_role",
         "provider_session_id",
+        "proven_email",
     )
     """Every fact of a credential is the manager's: a caller names a session,
     never writes one."""
@@ -42,3 +43,9 @@ class AuthSession(Identifiable, Trackable):
     # it, which that project's `session.revoked` event names to end it; None
     # on a token the grant job minted.
     provider_session_id: str | None = None
+    # The address the sign-in behind this credential proved, folded: what the
+    # provider verified at that sign-in, which is not the identity's own once
+    # the person changes their address at the provider. Carried from the
+    # sign-in to every session exchanged from it, and never on the wire. None
+    # for the local mint and an operator token, which prove no address.
+    proven_email: str | None = None

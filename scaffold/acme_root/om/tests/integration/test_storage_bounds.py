@@ -9,8 +9,14 @@ the pool waits its bound and fails. Through the storage funnel, both leave as
 holder's call is served from the pool's reserve and nothing else is. The cases
 after the first set small bounds of their own, so each answers in a fraction
 of a second; the defaults are not changed by anything here.
+
+A short bound is held for the step a case measures and for nothing before it.
+Every connection of these cases is open, and past its first statement, before
+the case starts (`open_and_warm`): on a loaded host either can take longer
+than the short bound, and a case would then fail on its own first step.
 """
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Mapping
@@ -20,7 +26,8 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import event, text
-from sqlalchemy.engine import Dialect
+from sqlalchemy.engine import AdaptedConnection, Dialect
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -43,6 +50,49 @@ pytestmark = pytest.mark.integration
 QUERY_CANCELED = "57014"
 """Postgres's SQLSTATE for a statement cancelled by `statement_timeout`."""
 
+ASKED = "statement_timeout_asked"
+"""Where a connection's record keeps the deadline its engine asked for."""
+
+
+async def open_and_warm(
+    engines: Mapping[EngineKey, AsyncEngine], settings: MigrationSettings
+) -> None:
+    """Open every connection the engines' pools hold, each warm and under its
+    engine's own deadline.
+
+    A connection opens under the settings' own checkout bound and statement
+    deadline, runs its first statement under them, and only then takes the
+    deadline its engine asked for in the startup packet. So no short bound of
+    a case covers a connection's opening or its first statement, and every
+    later statement still runs under the number the engine was built with."""
+    opening = settings.database_checkout_timeout_seconds
+    patient = str(round(settings.database_statement_timeout_seconds * 1000))
+
+    def open_within_the_settings_bounds(
+        dialect: Dialect, record: ConnectionPoolEntry, args: list[Any], params: dict[str, Any]
+    ) -> None:
+        record.info[ASKED] = int(params["server_settings"]["statement_timeout"])
+        params["timeout"] = opening
+        params["server_settings"] = {**params["server_settings"], "statement_timeout": patient}
+
+    def warm_then_take_the_deadline(
+        connection: DBAPIConnection, record: ConnectionPoolEntry
+    ) -> None:
+        async def first_statements(driver: Any) -> None:
+            await driver.execute("SELECT 1")
+            await driver.execute(f"SET statement_timeout = {record.info[ASKED]}")
+
+        cast(AdaptedConnection, connection).run_async(first_statements)
+
+    for engine in engines.values():
+        event.listen(engine.sync_engine, "do_connect", open_within_the_settings_bounds)
+        event.listen(engine.sync_engine, "connect", warm_then_take_the_deadline)
+    held = await asyncio.gather(
+        *(engine.connect() for (_, pool, _), engine in engines.items() for _ in range(pool.size))
+    )
+    for connection in held:
+        await connection.close()
+
 
 @pytest.fixture
 async def tight_sessions(
@@ -51,26 +101,16 @@ async def tight_sessions(
     """The runtime login's sessions under one connection, a short checkout
     bound, and a short deadline.
 
-    A connection still opens under the settings' own checkout bound. The
-    short bound is what a case here means to exceed: the wait for a free
-    connection, or the statement. A fresh connection can take longer than it
-    to open on a loaded host, and a case would then fail on its own first
-    checkout instead of on the bound it holds."""
+    The short bound is what a case here means to exceed: the wait for a free
+    connection, or the statement. Every connection is open and warm before
+    the case starts (`open_and_warm`)."""
     pool = RolePool(size=1, checkout_timeout_seconds=0.3, statement_timeout_seconds=0.3)
     sessions, engines = login_sessions(
         migration_settings.role_urls(),
         dict.fromkeys(DatabaseRole, pool),
         system_urls=migration_settings.system_role_urls(),
     )
-    opening = migration_settings.database_checkout_timeout_seconds
-
-    def open_within_the_settings_bound(
-        dialect: Dialect, record: ConnectionPoolEntry, args: list[Any], params: dict[str, Any]
-    ) -> None:
-        params["timeout"] = opening
-
-    for engine in engines.values():
-        event.listen(engine.sync_engine, "do_connect", open_within_the_settings_bound)
+    await open_and_warm(engines, migration_settings)
     yield sessions
     for engine in engines.values():
         await engine.dispose()
@@ -207,15 +247,7 @@ async def reserved(
     sessions, engines = login_sessions(
         urls["runtime"], dict.fromkeys(DatabaseRole, RESERVED), system_urls=urls["system"]
     )
-    opening = migration_settings.database_checkout_timeout_seconds
-
-    def open_within_the_settings_bound(
-        dialect: Dialect, record: ConnectionPoolEntry, args: list[Any], params: dict[str, Any]
-    ) -> None:
-        params["timeout"] = opening
-
-    for engine in engines.values():
-        event.listen(engine.sync_engine, "do_connect", open_within_the_settings_bound)
+    await open_and_warm(engines, migration_settings)
     yield Reserved(sessions, urls, engines)
     for engine in engines.values():
         await engine.dispose()
@@ -227,18 +259,20 @@ async def test_a_holders_call_beside_a_full_pool_is_served_from_its_reserve(
     reserved: Reserved, role: DatabaseRole, login: str
 ) -> None:
     """Another checkout holds the pool's one connection, as a slow database's
-    writes do. A holder's call does not wait on it: the reserve serves it at
-    once, well inside the checkout bound it would otherwise wait out."""
+    writes do. A holder's call does not wait on it: the reserve hands it a
+    session at once, well inside the checkout bound it would otherwise wait
+    out. The clock holds that handing alone: the reserve's connection is open
+    before it starts, and the call's own statement runs after it stops."""
     storage = PgStorageBase(reserved.sessions)
     async with reserved.general(login)[role]() as holder:
         await holder.connection()
         assert reserved.pool(role, login).checkedout() == 1
-        started = time.monotonic()
         with as_holder_call():
+            started = time.monotonic()
             async with storage._session_for(A_TABLE_OF[role], org_id=scope_of(login)) as session:
+                served = time.monotonic() - started
                 assert (await session.execute(text("SELECT 1"))).scalar_one() == 1
                 assert reserved.pool(role, login, reserve=True).checkedout() == 1
-        served = time.monotonic() - started
     assert served < RESERVED.checkout_timeout_seconds
 
 
@@ -247,7 +281,7 @@ async def test_a_holders_call_takes_the_pool_while_it_has_a_connection_to_give(
     reserved: Reserved, login: str
 ) -> None:
     """The reserve is for a full pool only: a pool with a connection free
-    serves a holder's call, and the reserve opens none."""
+    serves a holder's call, and the reserve gives none."""
     storage = PgStorageBase(reserved.sessions)
     role = DatabaseRole.CORE
     with as_holder_call():

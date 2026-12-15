@@ -244,7 +244,8 @@ class SignInSlowDown(SignInPending):
 
 
 class InvitationClosed(TenancyException, Conflict):
-    """The invitation was accepted or revoked already; only a pending one is
-    sent again or revoked."""
+    """The invitation was accepted or revoked already, or it expired before
+    the person accepted it; only a pending one is sent again or revoked, and
+    only an open one is accepted."""
 
     code = "invitation_closed"

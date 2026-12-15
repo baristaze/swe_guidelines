@@ -67,8 +67,8 @@ Exit status of `run.py`: 0 done; 2 refused before anything was made or
 spent (a flag, a runtime config, a scenario that does not load, a group
 the scenario does not declare, a source with nothing to do or already
 continued); 3 `--strict` found a judge or the subject without a key, or
-a judge that answered nothing; 4 the image build failed, and no subject
-ran; 5 the record missed its schema; 6 a subject failed in some repeat,
+a judge that answered nothing; 4 the image build failed, or the run's
+own machine could not be cloned or started, and no subject ran; 5 the record missed its schema; 6 a subject failed in some repeat,
 or a phase ended the run early; 7 the scenario does not list the
 runtime; 8 a preflight check failed; 9 a rehearsal ended `capped` or
 `incomplete`; 10 a repeat is marked, since its subject named
@@ -177,10 +177,29 @@ So `create-full-system` lists `vm` alone. `explain-tenancy` and
 `runtime/lima/runtime-config.yaml` drives it:
 
 ```bash
-limactl create --name swe-benchmark benchmark/runtime/lima/benchmark.yaml
-limactl start swe-benchmark
+limactl create --name swe-benchmark-template benchmark/runtime/lima/benchmark.yaml
+limactl start swe-benchmark-template
+limactl stop swe-benchmark-template
 uv run benchmark/run.py --scenario create-full-system --runtime-config benchmark/runtime/lima/runtime-config.yaml
 ```
+
+The first three commands make the template, `swe-benchmark-template`,
+once. It stays stopped, and no run works in it. A machine that earlier
+runs worked in is never the template, under any name: every clone
+would start with the images and files those runs left. Make the
+template new, from `benchmark.yaml`. Every repeat of a run starts on a machine of
+its own: the harness clones the template, starts the clone, runs the
+repeat in it, and deletes it when the repeat ends, whether the subject
+failed or the run was stopped. So a repeat starts on what the template
+holds and nothing an earlier repeat or an earlier run left: no
+container, volume, network, or image, no process, and no file. A clone
+is named `swe-benchmark-run-` and eight hex digits, drawn for that
+clone. The harness deletes that machine alone, never the template.
+
+A run makes one clone more than it has repeats. It asks the first what
+only the machine can answer, such as its Claude Code's version, and
+deletes it before the first repeat, so no repeat works where anything
+ran before it.
 
 The machine is Ubuntu with Docker, Claude Code, and the tools a
 scaffolded tree needs, most at pinned versions. Nothing of this machine
@@ -188,12 +207,22 @@ is in it. A firewall refuses every connection from it to a private
 address, this machine included, and leaves the public internet open.
 The comments in both files say how.
 
-A run takes the machine alone, through the lock folder
-`<remote_workspace>/.lock`. A harness that dies leaves it behind:
-remove it once no run is using the machine. After each repeat, the
-harness removes every container, network, and volume the subject's
-Docker made. The machine itself persists. A changed template takes a
-new machine: `limactl delete swe-benchmark`, then create it again.
+A harness that is killed leaves its clone behind. `limactl list` shows
+it, and `limactl delete --force <its name>` removes it. A run whose
+machine cannot be cloned or started exits 4 before any subject runs.
+
+A changed template file takes a new template: `limactl delete
+swe-benchmark-template`, then make it again.
+
+A runtime config that names no `clone`, `start`, and `delete` reaches a
+machine someone else started, and that machine persists between runs
+and between the repeats of one. There a run takes the machine alone,
+through the lock folder `<remote_workspace>/.lock`, and each repeat
+works in a folder of its own. After each repeat the harness removes
+every container, network, and volume the subject's Docker made.
+Anything else a repeat leaves there stays: an image, a process in a
+session of its own, a file outside its folder. A harness that dies
+leaves the lock behind: remove it once no run is using the machine.
 
 ## A subject in phases
 
@@ -433,6 +462,13 @@ answer. Each writes a new run folder beside its source, keeps the
 records of what it does not run again, and takes `--dry-run`. Its spend
 cap covers only what it runs. A flag its source decides, such as `--scenario`, is
 refused with exit 2.
+
+A `resume` runs on the runtime config its source recorded in
+`run.json`, unless `--runtime-config` names another. A source recorded
+with a machine of its own name and no `clone` resumes on that machine,
+which has to be running, and shares it with whatever ran there. With
+`--runtime-config benchmark/runtime/lima/runtime-config.yaml` it
+resumes on clones instead. Neither starts the template.
 
 A run and the runs that continued it are one measurement: a chain of
 run folders, each naming the one before under `source`. The chain's

@@ -26,7 +26,16 @@ from test_benchmark_redact import (
     a_zipped_run,
 )
 from test_benchmark_references import acme_repository, git
-from test_benchmark_runtime import DOCKER_OWN, docker_holds, docker_removals, docker_stand_in
+from test_benchmark_runtime import (
+    DOCKER_OWN,
+    TEMPLATE,
+    calls,
+    docker_holds,
+    docker_removals,
+    docker_stand_in,
+    lives,
+    machines,
+)
 
 needs_jsonschema = pytest.mark.skipif(importlib.util.find_spec("jsonschema") is None, reason="jsonschema is not installed")
 
@@ -1310,6 +1319,66 @@ def test_a_vm_run_on_a_machine_that_does_not_answer_still_writes_its_results(tmp
     assert not any("was not removed there" in note for note in results["notes"])  # it made nothing there
     assert (run_dir / "report.md").is_file()
     assert "the other machine did not answer" in (run_dir / "streams" / "cli.jsonl").read_text(encoding="utf-8")
+
+
+def own_machine_run(tmp_path, monkeypatch, subject: list[str], **stand_in) -> tuple[list[str], Path, Path]:
+    """A command scenario on a vm config that makes the run a machine of its own: the arguments, the log, the machines."""
+    monkeypatch.setattr(run, "MODELS", tmp_path / "models.yaml")
+    scenario = {"name": "own", "kind": "command", "subject": {"argv": subject}, "rubric": "r", "runtimes": EVERYWHERE}
+    path = tmp_path / "scenario.json"
+    path.write_text(json.dumps(scenario), encoding="utf-8")
+    settings, log, folder = machines(tmp_path, **stand_in)
+    settings["copy"] = ["cp", "-R", "{local}", "{remote}"]  # there is here, so a copy is a copy
+    config = tmp_path / "vm.json"
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    argv = ["--scenario", str(path), "--out", str(tmp_path / "runs"), "--runtime", "vm", "--runtime-config", str(config)]
+    return argv, log, folder
+
+
+def test_a_vm_run_works_in_a_machine_of_its_own_and_deletes_it_when_its_subject_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(run.J, "judge_all", lambda *args, **kwargs: [])
+    argv, log, folder = own_machine_run(tmp_path, monkeypatch, ["sh", "-c", "exit 3"])
+    assert run.main([*argv, "--repeat", "2"]) == 6  # every repeat failed
+    machines_made = lives(log)
+    # One machine for what the run asks first, then one for each repeat: each cloned, started, used, and deleted
+    # before the next is made, and deleted by the name it was cloned under.
+    assert len(machines_made) == 3
+    assert machines_made[0][1] == ["clone", "start", "delete"]
+    for _, verbs in machines_made[1:]:
+        assert verbs[:2] == ["clone", "start"] and verbs[-1] == "delete" and set(verbs[2:-1]) == {"shell"}
+    assert [name for _, name in calls(log)] == [name for name, verbs in machines_made for _ in verbs]
+    assert [p.name for p in folder.iterdir()] == [TEMPLATE]
+    (run_dir,) = (tmp_path / "runs").glob("*/*")
+    results = json.loads((run_dir / "results.json").read_text(encoding="utf-8"))
+    assert [r["exit_status"]["code"] for r in results["repeats"]] == [3, 3]
+    assert not any("was not deleted" in note for note in results["notes"])
+
+
+def test_a_vm_run_that_is_interrupted_deletes_its_machine(tmp_path, monkeypatch):
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(run.J, "judge_all", interrupted)
+    argv, log, folder = own_machine_run(tmp_path, monkeypatch, ["true"])
+    with pytest.raises(KeyboardInterrupt):
+        run.main(argv)
+    verbs = [verb for verb, _ in calls(log)]
+    assert verbs[:2] == ["clone", "start"] and verbs[-1] == "delete" and "shell" in verbs
+    assert [p.name for p in folder.iterdir()] == [TEMPLATE]
+
+
+def test_a_vm_run_with_no_template_to_clone_exits_before_any_subject_runs(tmp_path, monkeypatch, capsys):
+    argv, log, folder = own_machine_run(tmp_path, monkeypatch, ["true"])
+    (folder / TEMPLATE).rmdir()
+    assert run.main(argv) == 4
+    assert "could not be cloned" in capsys.readouterr().err
+    assert [verb for verb, _ in calls(log)] == ["clone"]  # no start, no subject, and nothing to delete
+
+
+def test_a_dry_run_makes_no_machine(tmp_path, monkeypatch):
+    argv, log, _ = own_machine_run(tmp_path, monkeypatch, ["true"])
+    assert run.main([*argv, "--dry-run"]) == 0
+    assert calls(log) == []
 
 
 def test_a_vm_config_that_reaches_no_machine_is_refused_before_the_run_starts(tmp_path, monkeypatch, capsys):

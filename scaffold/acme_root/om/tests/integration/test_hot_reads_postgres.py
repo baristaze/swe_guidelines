@@ -240,6 +240,42 @@ async def test_the_invitations_purges_read_their_indexes(watched: Watched) -> No
         assert served(generic, *index), generic
 
 
+async def test_the_open_invitations_of_an_address_read_the_address_index(
+    watched: Watched, migrated: dict[DatabaseRole, str]
+) -> None:
+    """A person's read of the invitations sent to their address crosses
+    tenants, so no index that leads with the tenant serves it: it reads the
+    one on the address, and never the whole table."""
+    sessions = watched[0]
+    async with sessions[DatabaseRole.CORE]() as session:
+        for tenant in (new_id() for _ in range(TENANTS)):
+            # Every tenant's invitations, pending, each to an address of its own.
+            await set_scope(session, tenant, None, None)
+            await session.execute(
+                text(
+                    "INSERT INTO core.invitations (id, org_id, created_at, updated_at,"
+                    " created_by, updated_by, email, role, provider_invitation_id, state,"
+                    " expires_at)"
+                    " SELECT uuidv7(), :org, now(), now(), :org, :org,"
+                    " 'p' || g || '-' || :tag || '@mail.example', 'member',"
+                    " 'invitation_' || gen_random_uuid(), 'pending', now() + interval '7 days'"
+                    " FROM generate_series(1, 500) g"
+                ),
+                {"org": tenant, "tag": tenant.hex},
+            )
+        await session.commit()
+    await analyze(migrated, "core.invitations")
+    tenancy = TenancyStoragePostgresImpl(sessions)
+    custom, generic = await plans(
+        watched,
+        EMPTY_UUID,
+        lambda: tenancy.read_open_invitations_by_email("bob@mail.example", utcnow(), None, 50),
+        "core.invitations",
+    )
+    assert served(custom, "ix_invitations_email"), custom
+    assert served(generic, "ix_invitations_email"), generic
+
+
 async def test_the_sweeps_gauges_read_one_index_entry_or_one_range(
     watched: Watched, migrated: dict[DatabaseRole, str]
 ) -> None:

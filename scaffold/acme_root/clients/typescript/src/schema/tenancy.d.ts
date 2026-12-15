@@ -231,6 +231,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Invitations
+         * @description The open invitations sent to the address my sign-in proved, in any
+         *     org; none for a credential whose sign-in proved no address.
+         */
+        get: operations["list_my_invitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/invitations/{invitation_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept My Invitation
+         * @description The place the invitation gives me, which `POST /v1/auth/sessions`
+         *     enters; `404 not_found` for one sent to another address, and `409
+         *     invitation_closed` for one revoked or expired.
+         */
+        post: operations["accept_my_invitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -1228,6 +1271,53 @@ export interface components {
             slug: string;
         };
         /**
+         * ReceivedInvitationPageView
+         * @description One page of the open invitations sent to my verified address, in any
+         *     org, newest first; `next_cursor` as on `UserPageView`.
+         */
+        ReceivedInvitationPageView: {
+            /** Items */
+            items: components["schemas"]["ReceivedInvitationView"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * ReceivedInvitationView
+         * @description An open invitation sent to the address my sign-in proved, in an org I
+         *     may hold no place in yet: the org by its name, the role I would get, and
+         *     who invited me, by the name and the address they have in that org.
+         *     `expires_at` is when it can no longer be accepted.
+         */
+        ReceivedInvitationView: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invited By Email */
+            invited_by_email: string | null;
+            /** Invited By Name */
+            invited_by_name: string | null;
+            /**
+             * Org Id
+             * Format: uuid
+             */
+            org_id: string;
+            /** Org Name */
+            org_name: string;
+            role: components["schemas"]["Role"];
+        };
+        /**
          * RenameOrgRequest
          * @description The org's new name, held to what a new org's name is: not blank, and
          *     no longer than one may be.
@@ -2102,6 +2192,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssuedLoginView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_invitations: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+                "x-app"?: string | null;
+                "x-app-version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedInvitationPageView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_my_invitation: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-app"?: string | null;
+                "x-app-version"?: string | null;
+            };
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipChoiceView"];
                 };
             };
             /** @description Validation Error */

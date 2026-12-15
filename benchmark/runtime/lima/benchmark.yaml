@@ -1,11 +1,15 @@
 # The vm runtime's machine: Ubuntu LTS with Docker and the tools a
 # subject runs, and nothing of this machine in it.
 #
-#     limactl create --name swe-benchmark benchmark/runtime/lima/benchmark.yaml
-#     limactl start swe-benchmark
+#     limactl create --name swe-benchmark-template benchmark/runtime/lima/benchmark.yaml
+#     limactl start swe-benchmark-template
+#     limactl stop swe-benchmark-template
 #
-# `runtime-config.yaml` beside this file is the runtime config that
-# drives it:
+# That machine is the template. It stays stopped, no subject runs in
+# it, and every repeat of a run works in a clone of it that the run
+# makes and deletes. A machine that runs worked in is never the
+# template. `runtime-config.yaml`
+# beside this file is the runtime config that drives it:
 #
 #     uv run benchmark/run.py --runtime vm --runtime-config benchmark/runtime/lima/runtime-config.yaml ...
 #
@@ -35,8 +39,8 @@
 # Ubuntu's own when its release matches, else one uv fetches.
 #
 # Lima keeps the copy of this file it read at create, so a change to it,
-# a pin or a package, takes a new machine: `limactl delete
-# swe-benchmark`, then create it again.
+# a pin or a package, takes a new template: `limactl delete
+# swe-benchmark-template`, then make it again as above.
 
 minimumLimaVersion: 2.0.0
 

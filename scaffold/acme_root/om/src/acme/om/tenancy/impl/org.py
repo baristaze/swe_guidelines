@@ -425,6 +425,7 @@ class TenancyOrgManagerImpl(TenancyOrgManagerInterface):
             credential_kind=CredentialKind.AUTH_SESSION_TOKEN,
             expires_at=deadline_kept(asking.expires_at, now, self._options.auth_session_ttl),
             provider_session_id=asking.provider_session_id,
+            proven_email=asking.proven_email,
         )
         try:
             await create_auth_session(self._storage, home.org.id, session)

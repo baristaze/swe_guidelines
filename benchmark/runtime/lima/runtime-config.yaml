@@ -2,6 +2,17 @@
 #
 #     uv run benchmark/run.py --runtime vm --runtime-config benchmark/runtime/lima/runtime-config.yaml ...
 #
+# Every repeat of a run works in a machine of its own.
+# `swe-benchmark-template` is the template: made once from
+# `benchmark.yaml`, started once, and stopped. No subject ever ran in
+# it: a machine that runs worked in, whatever its name, is never the
+# template, since every clone would start with what they left. For each repeat a run clones it (`clone`), starts the clone
+# (`start`), and deletes the clone when the repeat ends (`delete`).
+# `{machine}` is the clone's name: `machine`, a dash, and eight hex
+# digits the run draws for that clone. No run starts the template or
+# changes it, and `delete` names the clone alone.
+# `--tty=false` keeps `limactl` from asking anything.
+#
 # `limactl shell` hands its words on as words. `--workdir /` keeps it
 # from looking for this machine's working folder in the VM, where there
 # is none.
@@ -28,9 +39,13 @@
 # version `benchmark.yaml` pins, so a machine made from another template
 # is caught before a run spends anything. make and git come from
 # Ubuntu's archive at no pin of ours, so only their answer is checked.
-exec_prefix: [limactl, shell, --workdir, /, swe-benchmark, --]
-copy: [limactl, copy, --backend, rsync, -r, "{local}", "swe-benchmark:{remote}"]
-fetch: [limactl, copy, --backend, rsync, -r, "swe-benchmark:{remote}", "{local}"]
+machine: swe-benchmark-run
+clone: [limactl, clone, --tty=false, swe-benchmark-template, "{machine}"]
+start: [limactl, start, --tty=false, "{machine}"]
+delete: [limactl, delete, --force, "{machine}"]
+exec_prefix: [limactl, shell, --workdir, /, "{machine}", --]
+copy: [limactl, copy, --backend, rsync, -r, "{local}", "{machine}:{remote}"]
+fetch: [limactl, copy, --backend, rsync, -r, "{machine}:{remote}", "{local}"]
 remote_workspace: /var/tmp/swe-benchmark
 prefix_env: [HOME, LIMA_HOME]
 check: [sh, -c, "sudo -n nft list table inet swe_benchmark | cmp -s - /etc/swe-benchmark-firewall.nft"]

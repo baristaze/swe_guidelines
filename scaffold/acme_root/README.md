@@ -42,6 +42,36 @@ make test-integration  # the storage contracts over Postgres
 
 `make help` lists every target and what it does.
 
+CI runs the same gates on every pull request
+(`.github/workflows/ci.yml`). Its jobs pull the stack's images and the
+images' bases from Docker Hub, which limits anonymous pulls by the
+runner's address, and a refused pull fails the job. Set a repository
+variable, `DOCKERHUB_USERNAME`, and a repository secret,
+`DOCKERHUB_TOKEN`: an access token of that account with the scope
+Docker Hub calls "Public Repo Read-only", the narrowest that pulls a
+public image. Every job that pulls an image then signs in first, in
+`ci.yml` and in `deploy-staging.yml`:
+
+```bash
+gh variable set DOCKERHUB_USERNAME
+gh secret set DOCKERHUB_TOKEN
+```
+
+Each such job signs in, pulls its images, and signs out before any step
+runs the repository's code, so no package the job installs runs beside
+the token. The username is a variable because GitHub masks a secret's
+value in every log and drops a job output that holds it: a copy whose
+Docker Hub account carries the copy's name would lose the image names
+its deploy passes from job to job.
+
+A copy without the two skips the sign-in and pulls anonymously, as a
+fork's pull request always does. On a Dependabot pull request GitHub
+fills the secrets from Dependabot's own and passes none of the
+repository's, so set the token there as well
+(`gh secret set --app dependabot DOCKERHUB_TOKEN`). GitHub's
+documentation names that swap for secrets alone: the variable is the
+repository's on that run too.
+
 `scripts/dev.sh` runs the processes on the host with hot reload. A
 variable exported in the shell wins over `.env`, so a second checkout
 points all eight database URLs at a database of its own: the four
