@@ -42,6 +42,24 @@ make test-integration  # the storage contracts over Postgres
 
 `make help` lists every target and what it does.
 
+CI runs the same gates on every pull request
+(`.github/workflows/ci.yml`). Its jobs pull the stack's images and the
+images' bases from Docker Hub, which limits anonymous pulls by the
+runner's address, and a refused pull fails the job. Set two repository
+secrets, `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a read-only access
+token of that account), and every job that pulls an image signs in
+first, in `ci.yml` and in `deploy-staging.yml`:
+
+```bash
+gh secret set DOCKERHUB_USERNAME
+gh secret set DOCKERHUB_TOKEN
+```
+
+A copy without them skips the sign-in and pulls anonymously, as a
+fork's pull request always does. A Dependabot pull request reads
+Dependabot's secrets, so set the two there as well
+(`gh secret set --app dependabot`).
+
 `scripts/dev.sh` runs the processes on the host with hot reload. A
 variable exported in the shell wins over `.env`, so a second checkout
 points all eight database URLs at a database of its own: the four
