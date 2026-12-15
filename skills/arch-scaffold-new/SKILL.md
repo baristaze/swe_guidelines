@@ -62,7 +62,7 @@ Example: `free_journalism --first journalists Journalist display_name:str`.
 | File | Holds |
 |------|-------|
 | `<name>/` | the scaffold, copied by `new.py` under the name in each of its forms, pinned at this plugin's release, in a new git repository; from a clean checkout of the plugin, its first commit is the copy, on `scaffold` and the main branch, the base `arch-upgrade-scaffold` moves |
-| `<name>/docs/adr/<n>-*.md` | the product's first decisions, numbered from 1001: the scaffold's ADRs there stay below 1000, as the scaffold wrote them |
+| `<name>/docs/adr/<n>-*.md` | the product's first decisions, numbered from the first thousand above the highest number the scaffold's ADRs there hold: from 1001 for this scaffold, whose ADRs stay below 1000, as the scaffold wrote them |
 | the first namespace and its entity | as `arch-scaffold-namespace` and `arch-scaffold-entity` create them |
 
 ## Changed
@@ -112,10 +112,14 @@ Example: `free_journalism --first journalists Journalist display_name:str`.
      configured. The integrations come with the namespace that needs
      them.
 
-   Number them from 1001, in that order (`1001-<slug>.md`, then
-   `1002-<slug>.md`), never one above the scaffold's highest: Records
-   of Decisions keeps every number below 1000 for the scaffold's ADRs,
-   those a later move brings included. Never edit an ADR the scaffold
+   Number them from the first thousand above the highest number the
+   copy's `docs/adr/` holds, in that order: every ADR there is the
+   scaffold's. This scaffold's highest is below 1000, so they are
+   `1001-<slug>.md`, then `1002-<slug>.md`; a scaffold that already
+   holds decisions above 1000 and below 2000 gives 2001. Never number
+   one above the scaffold's highest: Records of Decisions keeps every
+   number below that thousand for the scaffold's ADRs, those a later
+   move brings included. Never edit an ADR the scaffold
    gave, not even to add a row: a decision that extends one, such as a
    substitution beside ADR 0002's, goes in the copy's own ADR, which
    cites the scaffold's by number and title (`ADR 0002, Technology
