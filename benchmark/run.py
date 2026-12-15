@@ -1673,8 +1673,10 @@ def execute(args, scn, rt, run_dir, run_id, target, own_target, config, flags, e
             print(f"the image build failed with {status.code}; see streams/build.jsonl", file=sys.stderr)
             return 4
 
-    # A run whose runtime config makes it a machine of its own clones and
-    # starts it here; the runtime's teardown deletes it.
+    # A run whose runtime config makes it machines of its own clones and
+    # starts one here, for what the run asks before its first repeat. Each
+    # repeat then gets a clone of its own, and the runtime's teardown
+    # deletes the one the run still holds.
     if isinstance(rt, RT.VmRuntime):
         down = rt.boot()
         if down is not None:
@@ -1823,9 +1825,9 @@ def execute(args, scn, rt, run_dir, run_id, target, own_target, config, flags, e
             wanted = [*scn.artifact.files, *([PH.ARCHIVE] if scn.subject.output else [])]
             found = rt.collect(wanted) if wanted else []
             if isinstance(rt, RT.VmRuntime):
-                # The repeat is over there: its gates ran and its workspace came back. What its
-                # subject's Docker made goes now, so the next repeat starts beside none of it.
-                notes.extend(f"repeat {index}: {note}" for note in rt.remove_docker())
+                # The repeat is over there: its gates ran and its workspace came back. Its own machine
+                # goes now, or what its subject's Docker made, so the next repeat starts beside none of it.
+                notes.extend(f"repeat {index}: {note}" for note in rt.end_repeat())
             zip_file = rt.workspace / PH.ARCHIVE
             file_paths, file_parts = collect_files(rt, [f for f in found if f != zip_file], art_dir, index)
             paths += file_paths

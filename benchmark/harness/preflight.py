@@ -576,7 +576,8 @@ def runtime(ctx: Context) -> Check:
 
     A machine of the run's own is cloned and started here, as the image
     is built here: the checks after this one ask it. The run that follows
-    a rehearsal's preflight keeps it, and the runtime's teardown deletes it.
+    a rehearsal's preflight asks it too, then gives each repeat a clone
+    of its own, and the runtime's teardown deletes the one still held.
     """
     scn, rt = ctx.scenario, ctx.runtime
     if scn.kind == "qa":

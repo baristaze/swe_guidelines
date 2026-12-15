@@ -1215,6 +1215,85 @@ def test_a_vm_run_that_is_stopped_still_deletes_its_machine(tmp_path):
     assert calls(log)[-1] == ["delete", rt.machine] and [p.name for p in folder.iterdir()] == [TEMPLATE]
 
 
+def lives(log: Path) -> list[tuple[str, list[str]]]:
+    """Each machine the stand-in was asked for, in the order of its first call: its name, and the verbs that named it."""
+    out: dict[str, list[str]] = {}
+    for verb, name in calls(log):
+        out.setdefault(name, []).append(verb)
+    return list(out.items())
+
+
+def test_every_repeat_of_a_vm_run_gets_a_clone_of_its_own_deleted_when_the_repeat_ends(tmp_path):
+    config, log, folder = machines(tmp_path)
+    rt = own(tmp_path, config)
+    names = []
+    for index in range(3):
+        rt.prepare_repeat(index)
+        names.append(rt.machine)
+        with CliStream(tmp_path / f"cli-{index}.jsonl") as stream:
+            assert rt.run(["true"], tmp_path, {"PATH": "/usr/bin:/bin"}, stream).ok
+        assert sorted(p.name for p in folder.iterdir()) == sorted([TEMPLATE, rt.machine])  # one clone at a time
+        assert rt.end_repeat() == []
+        assert calls(log)[-1] == ["delete", names[-1]] and [p.name for p in folder.iterdir()] == [TEMPLATE]
+    rt.teardown()
+    assert len(set(names)) == 3 and [name for name, _ in lives(log)] == names
+    for _, verbs in lives(log):
+        # Clone, start, the repeat, then delete, and nothing names a clone once it is deleted.
+        assert verbs[:2] == ["clone", "start"] and verbs[-1] == "delete" and set(verbs[2:-1]) == {"shell"}
+    # A machine's calls are over before the next machine's begin: no repeat runs beside another's clone.
+    assert [name for _, name in calls(log)] == [name for name, verbs in lives(log) for _ in verbs]
+
+
+def test_a_repeat_that_fails_or_is_stopped_still_deletes_its_own_clone_and_only_it(tmp_path):
+    config, log, folder = machines(tmp_path, "another")
+    rt = own(tmp_path, config)
+    rt.prepare_repeat(0)
+    first = rt.machine
+    with CliStream(tmp_path / "cli-0.jsonl") as stream:
+        assert rt.run(["sh", "-c", "exit 3"], tmp_path, {"PATH": "/usr/bin:/bin"}, stream).code == 3
+    assert rt.end_repeat() == [] and calls(log)[-1] == ["delete", first]
+    rt.prepare_repeat(1)
+    second = rt.machine
+    stop = threading.Event()
+    threading.Timer(0.3, stop.set).start()
+    with CliStream(tmp_path / "cli-1.jsonl") as stream:
+        assert rt.run(["sleep", "30"], tmp_path, {"PATH": "/usr/bin:/bin"}, stream, timeout_s=60, stop=stop).stopped
+    rt.teardown()  # the run ends without the repeat's own end
+    deleted = [name for verb, name in calls(log) if verb == "delete"]
+    assert deleted == [first, second] and first != second
+    assert sorted(p.name for p in folder.iterdir()) == ["another", TEMPLATE]
+
+
+def test_a_repeat_never_runs_in_the_machine_the_run_asked_before_it(tmp_path):
+    config, log, folder = machines(tmp_path)
+    rt = own(tmp_path, config)
+    assert rt.boot() is None
+    asked = rt.machine
+    assert rt.boot() is None and [verb for verb, _ in calls(log)] == ["clone", "start"]  # one is up, so none is made
+    rt.prepare_repeat(0)
+    assert rt.machine != asked
+    assert calls(log)[2] == ["delete", asked] and calls(log)[3:5] == [["clone", rt.machine], ["start", rt.machine]]
+    rt.teardown()
+    assert [p.name for p in folder.iterdir()] == [TEMPLATE]
+
+
+def test_a_repeat_whose_clone_fails_leaves_the_next_repeat_a_clone_of_its_own(tmp_path, monkeypatch):
+    drawn = iter(["00000000", "00000000", "11111111", "22222222"])  # the runtime's first name, then one per clone
+    monkeypatch.setattr(RT.secrets, "token_hex", lambda n: next(drawn))
+    config, log, folder = machines(tmp_path, "run-00000000")
+    rt = own(tmp_path, config)
+    rt.prepare_repeat(0)
+    with CliStream(tmp_path / "cli-0.jsonl") as stream:
+        assert rt.run(["true"], tmp_path, {"PATH": "/usr/bin:/bin"}, stream).code == 1
+    assert rt.end_repeat() == []
+    rt.prepare_repeat(1)
+    with CliStream(tmp_path / "cli-1.jsonl") as stream:
+        assert rt.run(["true"], tmp_path, {"PATH": "/usr/bin:/bin"}, stream).ok
+    rt.teardown()
+    assert [name for verb, name in calls(log) if verb == "delete"] == ["run-11111111"]  # never the one it did not make
+    assert sorted(p.name for p in folder.iterdir()) == ["run-00000000", TEMPLATE]
+
+
 def test_the_delete_names_the_machine_the_run_cloned_and_no_other(tmp_path):
     config, log, folder = machines(tmp_path, "run-00000000", "another")
     rt = own(tmp_path, config)

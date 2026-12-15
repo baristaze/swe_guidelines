@@ -26,7 +26,16 @@ from test_benchmark_redact import (
     a_zipped_run,
 )
 from test_benchmark_references import acme_repository, git
-from test_benchmark_runtime import DOCKER_OWN, TEMPLATE, calls, docker_holds, docker_removals, docker_stand_in, machines
+from test_benchmark_runtime import (
+    DOCKER_OWN,
+    TEMPLATE,
+    calls,
+    docker_holds,
+    docker_removals,
+    docker_stand_in,
+    lives,
+    machines,
+)
 
 needs_jsonschema = pytest.mark.skipif(importlib.util.find_spec("jsonschema") is None, reason="jsonschema is not installed")
 
@@ -1330,9 +1339,14 @@ def test_a_vm_run_works_in_a_machine_of_its_own_and_deletes_it_when_its_subject_
     monkeypatch.setattr(run.J, "judge_all", lambda *args, **kwargs: [])
     argv, log, folder = own_machine_run(tmp_path, monkeypatch, ["sh", "-c", "exit 3"])
     assert run.main([*argv, "--repeat", "2"]) == 6  # every repeat failed
-    verbs = [verb for verb, _ in calls(log)]
-    assert verbs[:2] == ["clone", "start"] and verbs[-1] == "delete" and set(verbs[2:-1]) == {"shell"}
-    assert len({name for _, name in calls(log)}) == 1  # one machine for the run, and the delete names it
+    machines_made = lives(log)
+    # One machine for what the run asks first, then one for each repeat: each cloned, started, used, and deleted
+    # before the next is made, and deleted by the name it was cloned under.
+    assert len(machines_made) == 3
+    assert machines_made[0][1] == ["clone", "start", "delete"]
+    for _, verbs in machines_made[1:]:
+        assert verbs[:2] == ["clone", "start"] and verbs[-1] == "delete" and set(verbs[2:-1]) == {"shell"}
+    assert [name for _, name in calls(log)] == [name for name, verbs in machines_made for _ in verbs]
     assert [p.name for p in folder.iterdir()] == [TEMPLATE]
     (run_dir,) = (tmp_path / "runs").glob("*/*")
     results = json.loads((run_dir / "results.json").read_text(encoding="utf-8"))
