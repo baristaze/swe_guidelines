@@ -1,9 +1,9 @@
 # The Python tools make and CI run, at the versions they run. The
 # Makefile and the workflows read each pin from this file, and
 # dependabot proposes the next release of each. Nothing installs it.
-uv==0.13.13
+uv==0.13.15
 pytest==9.2.0
 pyyaml==6.0.4
 jsonschema==4.26.0
-ruff==0.17.6
+ruff==0.17.7
 mypy==2.4.1
